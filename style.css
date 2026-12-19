@@ -1525,9 +1525,13 @@ input[type="color"]::-moz-color-swatch {
 .premium-badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   margin-left: 5px;
   font-size: 0.9em;
-  vertical-align: middle;
+  line-height: 1;
+  vertical-align: text-bottom;
+  position: relative;
+  top: -1px;
   filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.45));
 }
 
@@ -1629,8 +1633,10 @@ input[type="color"]::-moz-color-swatch {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 4px 8px;
-  font-size: 15px;
+  padding: 5px 10px;
+  font-size: 16px;
+  line-height: 1.25;
+  min-height: 32px;
   cursor: pointer;
 }
 
