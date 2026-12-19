@@ -1,6 +1,6 @@
 const SUPABASE_URL = 'https://tbkqkozxghopwsajtbeg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_azLi6g1BLT7qtHbo00-5NA_h0GxBFjK';
-const APP_VERSION = '0.0.30';
+const APP_VERSION = '0.0.31';
 const CALL_MILE_PER_MINUTE = 0.12;
 const MILE_TO_TREB_RATE = 25;
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;

@@ -1709,3 +1709,58 @@ input[type="color"]::-moz-color-swatch {
     grid-template-columns: 1fr;
   }
 }
+
+.modal-card {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.modal-card::-webkit-scrollbar {
+  width: 6px;
+}
+
+.modal-card::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.modal-card::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+.modal-card::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+.custom-theme-box {
+  margin: 12px 0;
+}
+
+.profile-head-body .row-gap {
+  margin-bottom: 10px;
+}
+
+.profile-head-body .custom-theme-box .row-gap:last-child {
+  margin-bottom: 0;
+}
+
+.profile-body-bg {
+  padding-bottom: 22px;
+}
+
+#mp-premium-controls .color-pick {
+  flex: 1;
+}
+
+#mp-premium-controls .color-pick select {
+  cursor: pointer;
+}
+
+.plan-meta {
+  flex: 1;
+  line-height: 1.35;
+}
+
+.premium-plan-card .primary-btn {
+  margin-top: 6px;
+}
