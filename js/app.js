@@ -427,6 +427,14 @@ function bindEvents() {
     };
   }
 
+  const bioInput = el('set-bio');
+  if (bioInput) {
+    bioInput.addEventListener('input', () => {
+      bioInput.style.height = 'auto';
+      bioInput.style.height = bioInput.scrollHeight + 'px';
+    });
+  }
+
   el('save-profile-btn').onclick = async () => {
     const c1 = el('set-banner-color').value;
     const c2 = el('set-banner-color-2').value;

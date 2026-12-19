@@ -89,6 +89,9 @@ function openMyProfileModal() {
   el('mp-username').textContent = '@' + (p.username || 'User').replace(/^@/, '');
   el('set-display-name').value = p.display_name || '';
   el('set-bio').value = p.bio || '';
+  const bioEl = el('set-bio');
+  bioEl.style.height = 'auto';
+  bioEl.style.height = bioEl.scrollHeight + 'px';
   el('set-avatar-color').value = p.avatar_color || '#7c3aed';
   el('set-banner-color').value = b1;
   el('set-banner-color-2').value = b2;
