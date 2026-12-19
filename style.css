@@ -1544,21 +1544,18 @@ input[type="color"]::-moz-color-swatch {
 }
 
 .premium-cta-btn {
-  width: 100%;
-  border: 0;
-  border-radius: 12px;
-  padding: 11px 14px;
-  font-weight: 700;
-  font-size: 14px;
-  font-family: inherit;
-  cursor: pointer;
-  color: #ffffff;
-  background: linear-gradient(135deg, #7c3aed, #ec4899, #f59e0b);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 12px 0 4px;
+  border: 0;
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #ffffff;
+  background: linear-gradient(135deg, #7c3aed, #ec4899, #f59e0b);
+  margin: 12px 0 14px;
 }
 
 .premium-cta-btn svg {
