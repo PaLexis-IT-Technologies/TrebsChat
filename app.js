@@ -49,6 +49,15 @@ const state = {
   callStartTime: null,
   callTimerInterval: null,
   callRewardInterval: null,
+  callPollInterval: null,
+  callRingTimeout: null,
+  callConnectTimeout: null,
+  callSinceIso: null,
+  callWasConnected: false,
+  callIsIncoming: false,
+  callIsVideo: false,
+  remoteHasVideo: false,
+  seenSignalIds: new Set(),
   presenceInterval: null,
   realtimeChannel: null,
   isMuted: false,
@@ -899,6 +908,137 @@ function subscribeRealtime() {
     .subscribe();
 }
 
+function formatCallDuration(sec) {
+  const safe = Math.max(0, Math.floor(sec || 0));
+  const mm = String(Math.floor(safe / 60)).padStart(2, '0');
+  const ss = String(safe % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+function setCallAvatars(peer) {
+  const peerName = peer?.display_name || peer?.username || 'Собеседник';
+  renderAvatar(el('call-peer-avatar'), peer || {}, peerName);
+  renderAvatar(el('call-my-avatar'), state.profile || {}, state.profile?.display_name || state.profile?.username || 'Я');
+  el('call-peer-placeholder-name').textContent = peerName;
+}
+
+function updateCallPlaceholders(statusOverride) {
+  const remotePlaceholder = el('call-remote-placeholder');
+  const localPlaceholder = el('call-local-placeholder');
+  const remoteVideo = el('remote-video');
+  const localVideo = el('local-video');
+  const sub = el('call-peer-placeholder-sub');
+
+  const localHasVideo = state.isScreenSharing || (!state.isCamOff && (state.localStream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live') || false));
+  remotePlaceholder.classList.toggle('hidden', state.remoteHasVideo);
+  remoteVideo.classList.toggle('hidden', !state.remoteHasVideo);
+  localPlaceholder.classList.toggle('hidden', localHasVideo);
+  localVideo.classList.toggle('hidden', !localHasVideo);
+
+  if (sub) {
+    sub.textContent = statusOverride || el('call-status-text').textContent || 'Аудиозвонок';
+  }
+}
+
+async function logCallSystemMessage(roomId, text) {
+  if (!roomId || !text || !state.user) return;
+  await sb.from('messages').insert({
+    room_id: roomId,
+    user_id: state.user.id,
+    username: state.profile?.username || 'User',
+    content: text,
+    msg_type: 'system',
+    is_silent: false
+  });
+  if (String(state.activeRoomId) === String(roomId)) {
+    await loadMessages(state.activeRoomId);
+  }
+}
+
+async function sendCallSignal(roomId, receiverId, type, payload) {
+  const { error } = await sb.from('call_signals').insert({
+    room_id: String(roomId),
+    sender_id: state.user.id,
+    receiver_id: receiverId,
+    type,
+    payload: payload || {}
+  });
+  if (error) {
+    showToast('Ошибка звонка', error.message);
+  }
+  return error;
+}
+
+function clearCallTimers() {
+  if (state.callTimerInterval) {
+    clearInterval(state.callTimerInterval);
+    state.callTimerInterval = null;
+  }
+  if (state.callRewardInterval) {
+    clearInterval(state.callRewardInterval);
+    state.callRewardInterval = null;
+  }
+  if (state.callPollInterval) {
+    clearInterval(state.callPollInterval);
+    state.callPollInterval = null;
+  }
+  if (state.callRingTimeout) {
+    clearTimeout(state.callRingTimeout);
+    state.callRingTimeout = null;
+  }
+  if (state.callConnectTimeout) {
+    clearTimeout(state.callConnectTimeout);
+    state.callConnectTimeout = null;
+  }
+}
+
+function startCallSignalPoller() {
+  if (state.callPollInterval) clearInterval(state.callPollInterval);
+  state.callPollInterval = setInterval(async () => {
+    if (!state.callRoomId || !state.user) return;
+    let query = sb
+      .from('call_signals')
+      .select('*')
+      .eq('receiver_id', state.user.id)
+      .eq('room_id', String(state.callRoomId))
+      .order('created_at', { ascending: true });
+    if (state.callSinceIso) {
+      query = query.gte('created_at', state.callSinceIso);
+    }
+    const { data } = await query;
+    if (!data) return;
+    for (const sig of data) {
+      await handleCallSignal(sig);
+    }
+  }, 1500);
+}
+
+function startConnectTimeout() {
+  if (state.callConnectTimeout) clearTimeout(state.callConnectTimeout);
+  state.callConnectTimeout = setTimeout(() => {
+    if (!state.callWasConnected && state.callRoomId) {
+      el('call-status-text').textContent = 'Не удалось подключиться';
+      updateCallPlaceholders('Проверьте сеть или попробуйте снова');
+      showToast('Звонок', 'Время ожидания соединения истекло');
+    }
+  }, 25000);
+}
+
+function markCallConnected() {
+  if (state.callRingTimeout) {
+    clearTimeout(state.callRingTimeout);
+    state.callRingTimeout = null;
+  }
+  if (state.callConnectTimeout) {
+    clearTimeout(state.callConnectTimeout);
+    state.callConnectTimeout = null;
+  }
+  state.callWasConnected = true;
+  el('call-status-text').textContent = 'Разговор';
+  updateCallPlaceholders('Аудиозвонок');
+  startCallTimers();
+}
+
 async function getCallStream(withVideo) {
   try {
     return await navigator.mediaDevices.getUserMedia({ audio: true, video: !!withVideo });
@@ -926,16 +1066,12 @@ async function renegotiateCall() {
   if (!state.pc || !state.callRoomId || !state.callPeerId) return;
   const offer = await state.pc.createOffer();
   await state.pc.setLocalDescription(offer);
-  const { error } = await sb.from('call_signals').insert({
-    room_id: String(state.callRoomId),
-    sender_id: state.user.id,
-    receiver_id: state.callPeerId,
-    type: 'offer',
-    payload: { type: offer.type, sdp: offer.sdp, withVideo: true, renegotiate: true }
+  await sendCallSignal(state.callRoomId, state.callPeerId, 'offer', {
+    type: offer.type,
+    sdp: offer.sdp,
+    withVideo: true,
+    renegotiate: true
   });
-  if (error) {
-    showToast('Ошибка переподключения видео', error.message);
-  }
 }
 
 async function attachVideoTrack(track, streamForPreview) {
@@ -948,6 +1084,10 @@ async function attachVideoTrack(track, streamForPreview) {
     await renegotiateCall();
   }
   el('local-video').srcObject = streamForPreview;
+  if (state.callRoomId && state.callPeerId) {
+    await sendCallSignal(state.callRoomId, state.callPeerId, 'video-state', { hasVideo: true });
+  }
+  updateCallPlaceholders();
 }
 
 async function startCall(withVideo) {
@@ -955,8 +1095,15 @@ async function startCall(withVideo) {
   const peerId = getOtherMemberId(room);
   if (!peerId) return;
   const peer = state.profilesMap.get(peerId);
+  clearCallTimers();
+  state.seenSignalIds = new Set();
+  state.callSinceIso = new Date(Date.now() - 5000).toISOString();
   state.callRoomId = String(room.id);
   state.callPeerId = peerId;
+  state.callWasConnected = false;
+  state.callIsIncoming = false;
+  state.callIsVideo = !!withVideo;
+  state.remoteHasVideo = false;
   state.pendingIceCandidates = [];
   state.isMuted = false;
   state.isCamOff = !withVideo;
@@ -967,14 +1114,18 @@ async function startCall(withVideo) {
   el('call-peer-name').textContent = peer?.display_name || peer?.username || 'Собеседник';
   el('call-status-text').textContent = withVideo ? 'Видеовызов...' : 'Аудиовызов...';
   el('call-accept-btn').classList.add('hidden');
+  setCallAvatars(peer);
+  updateCallPlaceholders(withVideo ? 'Видеовызов...' : 'Аудиовызов...');
   openModal('call-overlay');
 
   try {
     state.localStream = await getCallStream(withVideo);
     const actualHasVideo = state.localStream.getVideoTracks().length > 0;
     state.isCamOff = !actualHasVideo;
+    state.callIsVideo = actualHasVideo;
     el('call-cam-btn').classList.toggle('active', !actualHasVideo);
     el('local-video').srcObject = state.localStream;
+    updateCallPlaceholders(actualHasVideo ? 'Видеовызов...' : 'Аудиовызов...');
     setupPeerConnection();
     state.localStream.getTracks().forEach((t) => state.pc.addTrack(t, state.localStream));
     const offer = await state.pc.createOffer({
@@ -982,17 +1133,24 @@ async function startCall(withVideo) {
       offerToReceiveVideo: actualHasVideo
     });
     await state.pc.setLocalDescription(offer);
-    const { error } = await sb.from('call_signals').insert({
-      room_id: String(room.id),
-      sender_id: state.user.id,
-      receiver_id: peerId,
-      type: 'offer',
-      payload: { type: offer.type, sdp: offer.sdp, withVideo: actualHasVideo, renegotiate: false }
+    const err = await sendCallSignal(room.id, peerId, 'offer', {
+      type: offer.type,
+      sdp: offer.sdp,
+      withVideo: actualHasVideo,
+      renegotiate: false
     });
-    if (error) {
-      showToast('Ошибка звонка', error.message);
+    if (err) {
       await endCall(false);
+      return;
     }
+    await logCallSystemMessage(room.id, actualHasVideo ? 'Начат видеозвонок' : 'Начат аудиозвонок');
+    startCallSignalPoller();
+    state.callRingTimeout = setTimeout(() => {
+      if (!state.callWasConnected && state.callRoomId) {
+        showToast('Звонок', 'Абонент не отвечает');
+        endCall(true, 'missed');
+      }
+    }, 45000);
   } catch (err) {
     showToast('Не удалось начать звонок', err.message || 'Проверьте доступ к микрофону и камере');
     await endCall(false);
@@ -1004,7 +1162,7 @@ function setupPeerConnection() {
     state.pc.close();
     state.pc = null;
   }
-  state.pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  state.pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 4 });
   state.pc.ontrack = (e) => {
     const videoEl = el('remote-video');
     if (e.streams && e.streams[0]) {
@@ -1014,32 +1172,54 @@ function setupPeerConnection() {
       existing.addTrack(e.track);
       videoEl.srcObject = existing;
     }
+    if (e.track.kind === 'video') {
+      state.remoteHasVideo = !e.track.muted && e.track.readyState === 'live';
+      e.track.onunmute = () => {
+        state.remoteHasVideo = true;
+        updateCallPlaceholders();
+      };
+      e.track.onmute = () => {
+        state.remoteHasVideo = false;
+        updateCallPlaceholders();
+      };
+      e.track.onended = () => {
+        state.remoteHasVideo = false;
+        updateCallPlaceholders();
+      };
+      updateCallPlaceholders();
+    }
   };
   state.pc.onicecandidate = (e) => {
     if (e.candidate && state.callRoomId && state.callPeerId) {
-      sb.from('call_signals').insert({
-        room_id: String(state.callRoomId),
-        sender_id: state.user.id,
-        receiver_id: state.callPeerId,
-        type: 'ice',
-        payload: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate
-      });
+      sendCallSignal(
+        state.callRoomId,
+        state.callPeerId,
+        'ice',
+        e.candidate.toJSON ? e.candidate.toJSON() : e.candidate
+      );
     }
   };
-  state.pc.onconnectionstatechange = () => {
-    const st = state.pc?.connectionState;
-    if (st === 'connected') {
-      el('call-status-text').textContent = 'Разговор';
-      startCallTimers();
-    } else if (st === 'connecting') {
-      el('call-status-text').textContent = 'Соединение...';
-    } else if (st === 'failed') {
+  const syncConnState = () => {
+    const pcState = state.pc?.connectionState;
+    const iceState = state.pc?.iceConnectionState;
+    if (pcState === 'connected' || iceState === 'connected' || iceState === 'completed') {
+      markCallConnected();
+    } else if (pcState === 'connecting' || iceState === 'checking') {
+      if (!state.callWasConnected) {
+        el('call-status-text').textContent = 'Соединение...';
+        updateCallPlaceholders('Соединение...');
+      }
+    } else if (pcState === 'failed' || iceState === 'failed') {
       el('call-status-text').textContent = 'Ошибка соединения';
+      updateCallPlaceholders('Не удалось подключиться');
       showToast('Звонок', 'Не удалось установить соединение');
-    } else if (st === 'disconnected') {
+    } else if (pcState === 'disconnected' || iceState === 'disconnected') {
       el('call-status-text').textContent = 'Переподключение...';
+      updateCallPlaceholders('Переподключение...');
     }
   };
+  state.pc.onconnectionstatechange = syncConnState;
+  state.pc.oniceconnectionstatechange = syncConnState;
 }
 
 function startCallTimers() {
@@ -1048,9 +1228,7 @@ function startCallTimers() {
   let earned = 0;
   state.callTimerInterval = setInterval(() => {
     const sec = Math.floor((Date.now() - state.callStartTime) / 1000);
-    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-    const ss = String(sec % 60).padStart(2, '0');
-    el('call-timer').textContent = `${mm}:${ss}`;
+    el('call-timer').textContent = formatCallDuration(sec);
   }, 1000);
   state.callRewardInterval = setInterval(async () => {
     await sb.rpc('reward_call_minute');
@@ -1064,10 +1242,14 @@ async function handleCallSignal(sig) {
   if (!sig || !state.user) return;
   if (sig.sender_id === state.user.id) return;
   if (sig.receiver_id !== state.user.id) return;
+  if (sig.id) {
+    if (state.seenSignalIds.has(sig.id)) return;
+    state.seenSignalIds.add(sig.id);
+  }
 
   try {
     if (sig.type === 'offer') {
-      if (sig.payload?.renegotiate && state.pc) {
+      if (sig.payload?.renegotiate && state.pc && String(sig.room_id) === String(state.callRoomId)) {
         await state.pc.setRemoteDescription(new RTCSessionDescription({
           type: sig.payload.type,
           sdp: sig.payload.sdp
@@ -1075,37 +1257,57 @@ async function handleCallSignal(sig) {
         await flushPendingIceCandidates();
         const answer = await state.pc.createAnswer();
         await state.pc.setLocalDescription(answer);
-        await sb.from('call_signals').insert({
-          room_id: String(state.callRoomId),
-          sender_id: state.user.id,
-          receiver_id: state.callPeerId,
-          type: 'answer',
-          payload: { type: answer.type, sdp: answer.sdp, renegotiate: true }
+        await sendCallSignal(state.callRoomId, state.callPeerId, 'answer', {
+          type: answer.type,
+          sdp: answer.sdp,
+          renegotiate: true
         });
         return;
       }
 
+      if (state.callRoomId && String(sig.room_id) !== String(state.callRoomId)) return;
+      clearCallTimers();
       state.pendingOffer = sig;
       state.pendingIceCandidates = [];
       state.callRoomId = String(sig.room_id);
       state.callPeerId = sig.sender_id;
+      state.callSinceIso = new Date(Date.now() - 5000).toISOString();
+      state.callWasConnected = false;
+      state.callIsIncoming = true;
+      state.callIsVideo = !!sig.payload?.withVideo;
+      state.remoteHasVideo = false;
       const peer = state.profilesMap.get(sig.sender_id);
       const name = peer?.display_name || peer?.username || 'Входящий звонок';
       el('call-peer-name').textContent = name;
-      el('call-status-text').textContent = sig.payload?.withVideo ? 'Входящий видеозвонок...' : 'Входящий аудиозвонок...';
+      const statusText = sig.payload?.withVideo ? 'Входящий видеозвонок...' : 'Входящий аудиозвонок...';
+      el('call-status-text').textContent = statusText;
       el('call-accept-btn').classList.remove('hidden');
+      setCallAvatars(peer);
+      updateCallPlaceholders(statusText);
       openModal('call-overlay');
+      startCallSignalPoller();
       showToast('Входящий звонок', name);
-    } else if (sig.type === 'answer' && state.pc) {
+    } else if (sig.type === 'answer' && state.pc && String(sig.room_id) === String(state.callRoomId)) {
+      if (state.callRingTimeout) {
+        clearTimeout(state.callRingTimeout);
+        state.callRingTimeout = null;
+      }
+      el('call-status-text').textContent = 'Соединение...';
+      updateCallPlaceholders('Соединение...');
       await state.pc.setRemoteDescription(new RTCSessionDescription({ type: sig.payload.type, sdp: sig.payload.sdp }));
       await flushPendingIceCandidates();
+      startConnectTimeout();
     } else if (sig.type === 'ice') {
+      if (state.callRoomId && String(sig.room_id) !== String(state.callRoomId)) return;
       if (state.pc && state.pc.remoteDescription) {
         await state.pc.addIceCandidate(new RTCIceCandidate(sig.payload));
       } else {
         state.pendingIceCandidates.push(sig.payload);
       }
-    } else if (sig.type === 'hangup') {
+    } else if (sig.type === 'video-state' && String(sig.room_id) === String(state.callRoomId)) {
+      state.remoteHasVideo = !!sig.payload?.hasVideo;
+      updateCallPlaceholders();
+    } else if (sig.type === 'hangup' && String(sig.room_id) === String(state.callRoomId)) {
       await endCall(false);
     }
   } catch (err) {
@@ -1121,6 +1323,7 @@ async function acceptIncomingCall() {
     : String(offerSig.payload?.sdp || '').includes('m=video');
   el('call-accept-btn').classList.add('hidden');
   el('call-status-text').textContent = 'Соединение...';
+  updateCallPlaceholders('Соединение...');
 
   try {
     state.localStream = await getCallStream(withVideo);
@@ -1128,10 +1331,12 @@ async function acceptIncomingCall() {
     el('local-video').srcObject = state.localStream;
     state.isMuted = false;
     state.isCamOff = !actualHasVideo;
+    state.callIsVideo = actualHasVideo;
     state.isScreenSharing = false;
     el('call-mute-btn').classList.remove('active');
     el('call-cam-btn').classList.toggle('active', !actualHasVideo);
     el('call-screen-btn').classList.remove('active');
+    updateCallPlaceholders('Соединение...');
 
     setupPeerConnection();
     state.localStream.getTracks().forEach((t) => state.pc.addTrack(t, state.localStream));
@@ -1143,34 +1348,40 @@ async function acceptIncomingCall() {
 
     const answer = await state.pc.createAnswer();
     await state.pc.setLocalDescription(answer);
-    await sb.from('call_signals').insert({
-      room_id: String(state.callRoomId),
-      sender_id: state.user.id,
-      receiver_id: state.callPeerId,
-      type: 'answer',
-      payload: { type: answer.type, sdp: answer.sdp }
+    await sendCallSignal(state.callRoomId, state.callPeerId, 'answer', {
+      type: answer.type,
+      sdp: answer.sdp
     });
     state.pendingOffer = null;
+    startConnectTimeout();
   } catch (err) {
     showToast('Не удалось принять звонок', err.message || 'Проверьте доступ к микрофону и камере');
-    await endCall(true);
+    await endCall(true, 'declined');
   }
 }
 
-async function endCall(notifyPeer) {
-  if (notifyPeer && state.callRoomId && state.callPeerId) {
-    await sb.from('call_signals').insert({
-      room_id: String(state.callRoomId),
-      sender_id: state.user.id,
-      receiver_id: state.callPeerId,
-      type: 'hangup',
-      payload: {}
-    });
+async function endCall(notifyPeer, reason) {
+  const roomId = state.callRoomId;
+  const peerId = state.callPeerId;
+  const wasConnected = state.callWasConnected;
+  const wasIncoming = state.callIsIncoming;
+  const startedAt = state.callStartTime;
+  const durationSec = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
+
+  if (notifyPeer && roomId && peerId) {
+    await sendCallSignal(roomId, peerId, 'hangup', {});
+    let logText = 'Звонок завершён';
+    if (wasConnected) {
+      logText = `Звонок завершён • ${formatCallDuration(durationSec)}`;
+    } else if (reason === 'declined' || wasIncoming) {
+      logText = 'Звонок отклонён';
+    } else {
+      logText = 'Пропущенный звонок';
+    }
+    await logCallSystemMessage(roomId, logText);
   }
-  clearInterval(state.callTimerInterval);
-  clearInterval(state.callRewardInterval);
-  state.callTimerInterval = null;
-  state.callRewardInterval = null;
+
+  clearCallTimers();
   if (state.localStream) {
     state.localStream.getTracks().forEach((t) => t.stop());
   }
@@ -1186,8 +1397,15 @@ async function endCall(notifyPeer) {
   state.isScreenSharing = false;
   state.isCamOff = true;
   state.isMuted = false;
+  state.remoteHasVideo = false;
+  state.callWasConnected = false;
+  state.callIsIncoming = false;
+  state.callIsVideo = false;
+  state.callStartTime = null;
+  state.callSinceIso = null;
   state.pendingOffer = null;
   state.pendingIceCandidates = [];
+  state.seenSignalIds = new Set();
   state.callRoomId = null;
   state.callPeerId = null;
   el('remote-video').srcObject = null;
@@ -1196,6 +1414,7 @@ async function endCall(notifyPeer) {
   el('call-status-text').textContent = 'Соединение...';
   el('call-mile-earned').textContent = '+0.00 MILE Coin';
   el('call-screen-btn').classList.remove('active');
+  updateCallPlaceholders('Аудиозвонок');
   closeModal('call-overlay');
 }
 
@@ -1983,6 +2202,10 @@ function bindEvents() {
       state.isCamOff = !state.isCamOff;
       existingVideoTrack.enabled = !state.isCamOff;
       el('call-cam-btn').classList.toggle('active', state.isCamOff);
+      if (state.callRoomId && state.callPeerId) {
+        await sendCallSignal(state.callRoomId, state.callPeerId, 'video-state', { hasVideo: !state.isCamOff });
+      }
+      updateCallPlaceholders();
       return;
     }
     try {
@@ -2020,12 +2243,17 @@ function bindEvents() {
       el('call-screen-btn').classList.remove('active');
       const camTrack = state.localStream?.getVideoTracks()[0];
       const videoSender = state.pc.getSenders().find((s) => s.track?.kind === 'video');
+      const keepVideo = !!(camTrack && !state.isCamOff);
       if (videoSender && camTrack) {
         await videoSender.replaceTrack(camTrack);
         el('local-video').srcObject = state.localStream;
       } else if (videoSender) {
         await videoSender.replaceTrack(null);
       }
+      if (state.callRoomId && state.callPeerId) {
+        await sendCallSignal(state.callRoomId, state.callPeerId, 'video-state', { hasVideo: keepVideo });
+      }
+      updateCallPlaceholders();
       return;
     }
     try {
