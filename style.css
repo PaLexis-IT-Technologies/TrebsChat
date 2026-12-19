@@ -1764,3 +1764,40 @@ input[type="color"]::-moz-color-swatch {
 .premium-plan-card .primary-btn {
   margin-top: 6px;
 }
+
+.premium-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.premium-title-star {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.premium-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.premium-status-bar {
+  margin-bottom: 12px;
+}
+
+.premium-perks-grid {
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.premium-plans-grid {
+  gap: 12px;
+}
+
+.premium-modal-card .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
