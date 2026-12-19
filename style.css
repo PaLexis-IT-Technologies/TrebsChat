@@ -1531,15 +1531,39 @@ input[type="color"]::-moz-color-swatch {
   filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.45));
 }
 
+.premium-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.premium-title-star {
+  color: #f59e0b;
+  flex-shrink: 0;
+  display: block;
+}
+
 .premium-cta-btn {
+  width: 100%;
   border: 0;
   border-radius: 12px;
   padding: 11px 14px;
   font-weight: 700;
+  font-size: 14px;
+  font-family: inherit;
   cursor: pointer;
   color: #ffffff;
   background: linear-gradient(135deg, #7c3aed, #ec4899, #f59e0b);
-  margin: 4px 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+.premium-cta-btn svg {
+  flex-shrink: 0;
+  display: block;
 }
 
 .premium-mini-tag {
@@ -1558,14 +1582,19 @@ input[type="color"]::-moz-color-swatch {
   gap: 8px;
 }
 
+.section-head-row .field-label {
+  margin: 0;
+}
+
 .custom-theme-box {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 10px;
+  padding: 12px;
+  margin: 12px 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .custom-theme-box.is-locked .custom-theme-grid,
@@ -1605,12 +1634,23 @@ input[type="color"]::-moz-color-swatch {
   border-radius: 8px;
   padding: 4px 8px;
   font-size: 15px;
+  cursor: pointer;
+}
+
+.profile-head-body .row-gap {
+  margin-bottom: 10px;
+}
+
+.profile-head-body .custom-theme-box .row-gap {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .profile-body-bg {
   background-size: cover;
   background-position: center;
   border-radius: 0 0 18px 18px;
+  padding-bottom: 22px;
 }
 
 .profile-body-bg.has-custom-bg {
@@ -1619,6 +1659,16 @@ input[type="color"]::-moz-color-swatch {
 
 .profile-body-bg.has-custom-bg .muted {
   color: rgba(255, 255, 255, 0.8);
+}
+
+#mp-premium-controls .color-pick {
+  flex: 1;
+}
+
+.premium-modal-card .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .premium-status-bar {
@@ -1645,28 +1695,31 @@ input[type="color"]::-moz-color-swatch {
 .premium-perks-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
+  gap: 8px;
 }
 
 .perk-item {
   font-size: 12px;
+  line-height: 1.35;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
 }
 
 .premium-plans-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  gap: 12px;
 }
 
 .premium-plan-card {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 12px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1700,14 +1753,17 @@ input[type="color"]::-moz-color-swatch {
 
 .plan-meta {
   font-size: 12px;
-  min-height: 30px;
+  line-height: 1.35;
+  flex: 1;
 }
 
-@media (max-width: 640px) {
-  .premium-perks-grid,
-  .premium-plans-grid {
-    grid-template-columns: 1fr;
-  }
+.premium-plan-card .primary-btn {
+  margin-top: 8px;
+}
+
+#premium-msg {
+  margin: 0;
+  min-height: 0;
 }
 
 .modal-card {
@@ -1732,72 +1788,9 @@ input[type="color"]::-moz-color-swatch {
   background: var(--muted);
 }
 
-.custom-theme-box {
-  margin: 12px 0;
-}
-
-.profile-head-body .row-gap {
-  margin-bottom: 10px;
-}
-
-.profile-head-body .custom-theme-box .row-gap:last-child {
-  margin-bottom: 0;
-}
-
-.profile-body-bg {
-  padding-bottom: 22px;
-}
-
-#mp-premium-controls .color-pick {
-  flex: 1;
-}
-
-#mp-premium-controls .color-pick select {
-  cursor: pointer;
-}
-
-.plan-meta {
-  flex: 1;
-  line-height: 1.35;
-}
-
-.premium-plan-card .primary-btn {
-  margin-top: 6px;
-}
-
-.premium-title-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.premium-title-star {
-  color: #f59e0b;
-  flex-shrink: 0;
-}
-
-.premium-cta-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.premium-status-bar {
-  margin-bottom: 12px;
-}
-
-.premium-perks-grid {
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.premium-plans-grid {
-  gap: 12px;
-}
-
-.premium-modal-card .modal-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+@media (max-width: 640px) {
+  .premium-perks-grid,
+  .premium-plans-grid {
+    grid-template-columns: 1fr;
+  }
 }
