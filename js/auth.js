@@ -56,10 +56,17 @@ async function loadMyProfile() {
     state.profile = data;
     state.profilesMap.set(data.id, data);
     el('my-name').textContent = data.display_name || data.username || 'Пользователь';
+    appendPremiumBadge(el('my-name'), data);
     el('my-username').textContent = '@' + (data.username || 'User').replace(/^@/, '');
     el('treb-balance').textContent = Number(data.coins || 0).toFixed(2);
     el('mile-balance').textContent = Number(data.mile_coins || 0).toFixed(2);
     renderAvatar(el('my-avatar'), data, data.display_name || data.username);
+    const savedTheme = localStorage.getItem('trebs_theme');
+    if (savedTheme === 'custom' && isUserPremium(data) && data.custom_theme) {
+      applyTheme('custom');
+    } else if (savedTheme === 'custom' && !isUserPremium(data)) {
+      applyTheme('purple');
+    }
   }
 }
 
@@ -69,15 +76,28 @@ function openMyProfileModal() {
   const hasBanner = !!p.banner_url;
   const [b1, b2] = parseBannerColors(p.banner_color);
 
+  const isPrem = isUserPremium(p);
+  const bgVal = p.profile_bg || '';
+  const isBgImg = /^https?:\/\//i.test(bgVal);
+  const [bg1, bg2] = isBgImg ? ['#140d24', '#1d1433'] : parseBannerColors(bgVal || '#140d24,#1d1433');
+
   applyBannerStyle(el('mp-banner'), p.banner_url, p.banner_color);
+  applyProfileBg(el('mp-body'), isPrem ? bgVal : '');
   renderAvatar(el('mp-avatar'), p, p.display_name || p.username);
   el('mp-name').textContent = p.display_name || p.username || 'Пользователь';
+  appendPremiumBadge(el('mp-name'), p);
   el('mp-username').textContent = '@' + (p.username || 'User').replace(/^@/, '');
   el('set-display-name').value = p.display_name || '';
   el('set-bio').value = p.bio || '';
   el('set-avatar-color').value = p.avatar_color || '#7c3aed';
   el('set-banner-color').value = b1;
   el('set-banner-color-2').value = b2;
+  if (el('set-profile-bg-1')) el('set-profile-bg-1').value = bg1;
+  if (el('set-profile-bg-2')) el('set-profile-bg-2').value = bg2;
+  if (el('set-badge-emoji')) el('set-badge-emoji').value = p.premium_badge_emoji || '⭐';
+  if (el('mp-premium-controls')) el('mp-premium-controls').classList.toggle('is-locked', !isPrem);
+  if (el('mp-premium-lock-note')) el('mp-premium-lock-note').classList.toggle('hidden', isPrem);
+  if (el('remove-profile-bg-btn')) el('remove-profile-bg-btn').classList.toggle('hidden', !bgVal);
 
   el('remove-avatar-btn').classList.toggle('hidden', !hasAvatar);
   el('remove-banner-btn').classList.toggle('hidden', !hasBanner);
@@ -131,4 +151,122 @@ function previewBannerGradient() {
   const c1 = el('set-banner-color').value;
   const c2 = el('set-banner-color-2').value;
   applyBannerStyle(el('mp-banner'), null, c1 === c2 ? c1 : `${c1},${c2}`);
+}
+
+function openPremiumModal() {
+  const p = state.profile || {};
+  const isPrem = isUserPremium(p);
+  const statusEl = el('premium-status-text');
+  if (statusEl) {
+    statusEl.textContent = isPrem
+      ? `Premium активен до ${formatPremiumUntil(p.premium_until)}`
+      : 'Подписка не активна';
+    statusEl.classList.toggle('active', isPrem);
+  }
+  const balEl = el('premium-balance-val');
+  if (balEl) balEl.textContent = `${Number(p.coins || 0).toFixed(2)} TREB Coin`;
+  const grid = el('premium-plans-grid');
+  if (grid) {
+    grid.innerHTML = '';
+    PREMIUM_PLANS.forEach((plan) => {
+      const card = document.createElement('div');
+      card.className = 'premium-plan-card' + (plan.months === 12 ? ' best' : '');
+      const fullPrice = 499 * plan.months;
+      const save = fullPrice - plan.price;
+      const perMonth = (plan.price / plan.months).toFixed(2);
+      const top = document.createElement('div');
+      top.className = 'plan-top';
+      const title = document.createElement('strong');
+      title.textContent = plan.label;
+      top.appendChild(title);
+      if (plan.badge) {
+        const tag = document.createElement('span');
+        tag.className = 'premium-discount-tag';
+        tag.textContent = plan.badge;
+        top.appendChild(tag);
+      }
+      const priceRow = document.createElement('div');
+      priceRow.className = 'plan-price';
+      priceRow.textContent = `${plan.price} TREB Coin`;
+      const meta = document.createElement('div');
+      meta.className = 'plan-meta muted';
+      meta.textContent = save > 0
+        ? `${perMonth}/мес • экономия ${save} TREB (${plan.discount}%) • ${plan.days} дн.`
+        : `Базовая цена • ${plan.days} дн.`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'primary-btn full-width small';
+      btn.textContent = isPrem ? 'Продлить' : 'Подключить';
+      btn.onclick = () => buyPremiumPlan(plan.months, plan.price, plan.label);
+      card.appendChild(top);
+      card.appendChild(priceRow);
+      card.appendChild(meta);
+      card.appendChild(btn);
+      grid.appendChild(card);
+    });
+  }
+  const msg = el('premium-msg');
+  if (msg) msg.textContent = '';
+  openModal('premium-modal');
+}
+
+async function buyPremiumPlan(months, price, label) {
+  const bal = Number(state.profile?.coins || 0);
+  if (bal < price) {
+    if (el('premium-msg')) el('premium-msg').textContent = `Недостаточно TREB Coin. Нужно ${price}, у вас ${bal.toFixed(2)}.`;
+    return;
+  }
+  const { data, error } = await sb.rpc('buy_premium', { plan_months: months });
+  if (error) {
+    if (el('premium-msg')) el('premium-msg').textContent = error.message;
+    showToast('Trebs Premium', error.message);
+    return;
+  }
+  await loadMyProfile();
+  openPremiumModal();
+  showToast('Trebs Premium', `Активировано: ${label}`);
+  if (data?.premium_until && el('premium-msg')) {
+    el('premium-msg').textContent = `Успешно! Активно до ${formatPremiumUntil(data.premium_until)}`;
+  }
+}
+
+function loadCustomThemeInputs() {
+  const base = {
+    ...DEFAULT_CUSTOM_THEME,
+    ...(state.profile?.custom_theme || JSON.parse(localStorage.getItem('trebs_custom_theme') || 'null') || {})
+  };
+  const map = {
+    'ct-bg': base.bg,
+    'ct-surface': base.surface,
+    'ct-surface2': base.surface2,
+    'ct-border': base.border,
+    'ct-text': base.text,
+    'ct-accent': base.accent,
+    'ct-bubble-out': base.bubbleOut,
+    'ct-bubble-in': base.bubbleIn
+  };
+  Object.entries(map).forEach(([id, val]) => {
+    const node = el(id);
+    if (node) node.value = val;
+  });
+}
+
+function readCustomThemeInputs() {
+  return {
+    bg: el('ct-bg')?.value || DEFAULT_CUSTOM_THEME.bg,
+    surface: el('ct-surface')?.value || DEFAULT_CUSTOM_THEME.surface,
+    surface2: el('ct-surface2')?.value || DEFAULT_CUSTOM_THEME.surface2,
+    border: el('ct-border')?.value || DEFAULT_CUSTOM_THEME.border,
+    text: el('ct-text')?.value || DEFAULT_CUSTOM_THEME.text,
+    muted: DEFAULT_CUSTOM_THEME.muted,
+    accent: el('ct-accent')?.value || DEFAULT_CUSTOM_THEME.accent,
+    bubbleOut: el('ct-bubble-out')?.value || DEFAULT_CUSTOM_THEME.bubbleOut,
+    bubbleIn: el('ct-bubble-in')?.value || DEFAULT_CUSTOM_THEME.bubbleIn
+  };
+}
+
+function previewProfileBgGradient() {
+  const c1 = el('set-profile-bg-1')?.value || '#140d24';
+  const c2 = el('set-profile-bg-2')?.value || '#1d1433';
+  applyProfileBg(el('mp-body'), c1 === c2 ? c1 : `${c1},${c2}`);
 }

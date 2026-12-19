@@ -74,6 +74,7 @@ function renderChatList() {
       const name = document.createElement('div');
       name.className = 'chat-item-name';
       name.textContent = p.display_name || p.username;
+      appendPremiumBadge(name, p);
       const sub = document.createElement('div');
       sub.className = 'chat-item-sub';
       sub.textContent = `@${(p.username || '').replace(/^@/, '')} • ${isOnline(p.last_seen) ? 'в сети' : 'не в сети'}`;
@@ -115,6 +116,7 @@ function renderChatList() {
     const name = document.createElement('div');
     name.className = 'chat-item-name';
     name.textContent = disp.title;
+    if (!r.is_channel && !r.is_group) appendPremiumBadge(name, disp.avatarData);
     top.appendChild(name);
     const sub = document.createElement('div');
     sub.className = 'chat-item-sub';
@@ -171,6 +173,7 @@ function updateActiveHeader(room) {
   const disp = getRoomDisplay(room);
   renderAvatar(el('chat-avatar'), disp.avatarData, disp.title);
   el('chat-title').textContent = disp.title;
+  if (!room.is_channel && !room.is_group) appendPremiumBadge(el('chat-title'), disp.avatarData);
   el('chat-subtitle').textContent = disp.subtitle;
 
   const isCh = !!room.is_channel;
@@ -364,7 +367,8 @@ function renderMessages() {
       const reactsRow = document.createElement('div');
       reactsRow.className = 'reactions-row';
       const msgReacts = state.reactionsMap.get(String(m.id)) || [];
-      CHANNEL_REACTIONS.forEach((emoji) => {
+      const availableReacts = isUserPremium(state.profile) ? CHANNEL_REACTIONS.concat(PREMIUM_REACTIONS) : CHANNEL_REACTIONS;
+      availableReacts.forEach((emoji) => {
         const listForEmoji = msgReacts.filter((r) => r.emoji === emoji);
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -476,8 +480,10 @@ async function toggleReaction(msgId, emoji) {
 }
 
 async function uploadToBucket(file, folder) {
-  if (file.size > MAX_UPLOAD_BYTES) {
-    showToast('Ошибка', 'Файл превышает лимит 50 МБ');
+  const isPrem = isUserPremium(state.profile);
+  const limitBytes = isPrem ? PREMIUM_MAX_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+  if (file.size > limitBytes) {
+    showToast('Ошибка', `Файл превышает лимит ${isPrem ? '100' : '50'} МБ`);
     return null;
   }
   const path = `${folder}/${state.user.id}/${Date.now()}_${file.name}`;

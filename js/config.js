@@ -1,12 +1,31 @@
 const SUPABASE_URL = 'https://tbkqkozxghopwsajtbeg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_azLi6g1BLT7qtHbo00-5NA_h0GxBFjK';
-const APP_VERSION = '0.0.29';
+const APP_VERSION = '0.0.30';
 const CALL_MILE_PER_MINUTE = 0.12;
 const MILE_TO_TREB_RATE = 25;
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const PREMIUM_MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const ONLINE_WINDOW_MS = 65000;
 const OFFICIAL_CHANNEL_NAME = 'Новости Trebs Chat';
 const CHANNEL_REACTIONS = ['👍', '❤️', '🔥', '🎉', '👏'];
+const PREMIUM_REACTIONS = ['💎', '⚡', '🚀', '👑', '🌟'];
+const PREMIUM_PLANS = [
+  { months: 1, days: 30, price: 499, label: '1 месяц', discount: 0, badge: '' },
+  { months: 3, days: 90, price: 1299, label: '3 месяца', discount: 13.2, badge: '−13%' },
+  { months: 6, days: 180, price: 2399, label: '6 месяцев', discount: 19.9, badge: '−20%' },
+  { months: 12, days: 360, price: 4599, label: '12 месяцев', discount: 23.2, badge: '−23%' }
+];
+const DEFAULT_CUSTOM_THEME = {
+  bg: '#0c0716',
+  surface: '#140d24',
+  surface2: '#1d1433',
+  border: '#2d204d',
+  text: '#f3effc',
+  muted: '#9c8ec0',
+  accent: '#7c3aed',
+  bubbleOut: '#7c3aed',
+  bubbleIn: '#1b1330'
+};
 
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -117,13 +136,119 @@ function closeAllModals() {
   });
 }
 
+function isUserPremium(profile) {
+  if (!profile?.premium_until) return false;
+  return new Date(profile.premium_until).getTime() > Date.now();
+}
+
+function formatPremiumUntil(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function getPremiumBadgeEmoji(profile) {
+  if (!isUserPremium(profile)) return '';
+  return profile.premium_badge_emoji || '⭐';
+}
+
+function appendPremiumBadge(container, profile) {
+  if (!container) return;
+  const old = container.querySelector('.premium-badge');
+  if (old) old.remove();
+  if (!isUserPremium(profile)) return;
+  const badge = document.createElement('span');
+  badge.className = 'premium-badge';
+  badge.title = 'Trebs Premium';
+  badge.textContent = getPremiumBadgeEmoji(profile);
+  container.appendChild(badge);
+}
+
+function clearCustomThemeVars() {
+  const keys = ['--bg', '--surface', '--surface-2', '--border', '--text', '--muted', '--accent', '--accent-hover', '--bubble-out', '--bubble-in'];
+  keys.forEach((k) => document.body.style.removeProperty(k));
+}
+
+function applyCustomThemeVars(ct) {
+  const c = { ...DEFAULT_CUSTOM_THEME, ...(ct || {}) };
+  document.body.style.setProperty('--bg', c.bg);
+  document.body.style.setProperty('--surface', c.surface);
+  document.body.style.setProperty('--surface-2', c.surface2);
+  document.body.style.setProperty('--border', c.border);
+  document.body.style.setProperty('--text', c.text);
+  document.body.style.setProperty('--muted', c.muted);
+  document.body.style.setProperty('--accent', c.accent);
+  document.body.style.setProperty('--accent-hover', c.accent);
+  document.body.style.setProperty('--bubble-out', c.bubbleOut);
+  document.body.style.setProperty('--bubble-in', c.bubbleIn);
+}
+
 function applyTheme(theme) {
   const t = theme || localStorage.getItem('trebs_theme') || 'purple';
-  document.body.setAttribute('data-theme', t);
-  localStorage.setItem('trebs_theme', t);
+  if (t === 'custom') {
+    let ct = state.profile?.custom_theme || null;
+    if (!ct) {
+      try { ct = JSON.parse(localStorage.getItem('trebs_custom_theme') || 'null'); } catch (e) { ct = null; }
+    }
+    if (ct && isUserPremium(state.profile)) {
+      document.body.setAttribute('data-theme', 'custom');
+      localStorage.setItem('trebs_theme', 'custom');
+      localStorage.setItem('trebs_custom_theme', JSON.stringify(ct));
+      applyCustomThemeVars(ct);
+    } else {
+      clearCustomThemeVars();
+      document.body.setAttribute('data-theme', 'purple');
+      localStorage.setItem('trebs_theme', 'purple');
+    }
+  } else {
+    clearCustomThemeVars();
+    document.body.setAttribute('data-theme', t);
+    localStorage.setItem('trebs_theme', t);
+  }
+  const active = document.body.getAttribute('data-theme') || 'purple';
   document.querySelectorAll('.theme-chip').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.theme === t);
+    btn.classList.toggle('active', btn.dataset.theme === active);
   });
+}
+
+function applyProfileBg(node, bgValue) {
+  if (!node) return;
+  if (!bgValue) {
+    node.style.backgroundImage = '';
+    node.style.backgroundColor = '';
+    node.classList.remove('has-custom-bg');
+    return;
+  }
+  node.classList.add('has-custom-bg');
+  const val = String(bgValue).trim();
+  if (/^https?:\/\//i.test(val)) {
+    node.style.backgroundColor = '';
+    node.style.backgroundImage = `linear-gradient(180deg, rgba(10, 8, 18, 0.55), rgba(10, 8, 18, 0.78)), url("${val}")`;
+    return;
+  }
+  const [c1, c2] = parseBannerColors(val);
+  if (c1 === c2) {
+    node.style.backgroundImage = '';
+    node.style.backgroundColor = c1;
+  } else {
+    node.style.backgroundColor = c1;
+    node.style.backgroundImage = `linear-gradient(160deg, ${c1}, ${c2})`;
+  }
+}
+
+async function isAnimatedMedia(file) {
+  if (!file) return false;
+  const type = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  if (type === 'image/gif' || name.endsWith('.gif')) return true;
+  if (type.startsWith('video/') || name.endsWith('.mp4') || name.endsWith('.webm')) return true;
+  if (type === 'image/webp' || name.endsWith('.webp')) {
+    try {
+      const buf = new Uint8Array(await file.slice(0, 256).arrayBuffer());
+      const str = String.fromCharCode(...buf);
+      if (str.includes('ANIM')) return true;
+    } catch (e) {}
+  }
+  return false;
 }
 
 function parseBannerColors(val) {

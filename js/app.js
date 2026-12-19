@@ -257,8 +257,70 @@ function bindEvents() {
 
   el('settings-btn').onclick = async () => {
     await refreshMfaStatus();
+    loadCustomThemeInputs();
+    const isPrem = isUserPremium(state.profile);
+    if (el('custom-theme-section')) el('custom-theme-section').classList.toggle('is-locked', !isPrem);
+    if (el('custom-theme-lock-note')) el('custom-theme-lock-note').classList.toggle('hidden', isPrem);
     openModal('settings-modal');
   };
+
+  if (el('open-premium-btn')) el('open-premium-btn').onclick = openPremiumModal;
+  if (el('settings-premium-btn')) el('settings-premium-btn').onclick = () => {
+    closeModal('settings-modal');
+    openPremiumModal();
+  };
+  if (el('mp-open-premium-btn')) el('mp-open-premium-btn').onclick = () => {
+    closeModal('my-profile-modal');
+    openPremiumModal();
+  };
+  if (el('ct-open-premium-btn')) el('ct-open-premium-btn').onclick = () => {
+    closeModal('settings-modal');
+    openPremiumModal();
+  };
+
+  ['ct-bg', 'ct-surface', 'ct-surface2', 'ct-border', 'ct-text', 'ct-accent', 'ct-bubble-out', 'ct-bubble-in'].forEach((id) => {
+    if (el(id)) {
+      el(id).oninput = () => {
+        if (!isUserPremium(state.profile)) {
+          showToast('Trebs Premium', 'Свои темы доступны только с подпиской Premium');
+          return;
+        }
+        applyCustomThemeVars(readCustomThemeInputs());
+        document.body.setAttribute('data-theme', 'custom');
+      };
+    }
+  });
+
+  if (el('save-custom-theme-btn')) {
+    el('save-custom-theme-btn').onclick = async () => {
+      if (!isUserPremium(state.profile)) {
+        openPremiumModal();
+        return;
+      }
+      const ct = readCustomThemeInputs();
+      localStorage.setItem('trebs_custom_theme', JSON.stringify(ct));
+      localStorage.setItem('trebs_theme', 'custom');
+      const { error } = await sb.from('profiles').update({ custom_theme: ct }).eq('id', state.user.id);
+      if (error) {
+        showToast('Ошибка', error.message);
+        return;
+      }
+      await loadMyProfile();
+      applyTheme('custom');
+      showToast('Оформление', 'Своя тема сохранена');
+    };
+  }
+
+  if (el('reset-custom-theme-btn')) {
+    el('reset-custom-theme-btn').onclick = async () => {
+      localStorage.removeItem('trebs_custom_theme');
+      applyTheme('purple');
+      await sb.from('profiles').update({ custom_theme: null }).eq('id', state.user.id);
+      await loadMyProfile();
+      loadCustomThemeInputs();
+      showToast('Оформление', 'Сброшено к стандартной теме');
+    };
+  }
 
   document.querySelectorAll('.theme-chip').forEach((btn) => {
     btn.onclick = () => applyTheme(btn.dataset.theme);
@@ -275,6 +337,12 @@ function bindEvents() {
   el('set-avatar-file').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    const animated = await isAnimatedMedia(file);
+    if (animated && !isUserPremium(state.profile)) {
+      e.target.value = '';
+      showToast('Trebs Premium', 'Анимированные аватарки доступны только с Premium', openPremiumModal);
+      return;
+    }
     const url = await uploadToBucket(file, 'avatars');
     if (url) {
       await sb.from('profiles').update({ avatar_url: url }).eq('id', state.user.id);
@@ -288,6 +356,12 @@ function bindEvents() {
   el('set-banner-file').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    const animated = await isAnimatedMedia(file);
+    if (animated && !isUserPremium(state.profile)) {
+      e.target.value = '';
+      showToast('Trebs Premium', 'Анимированные баннеры доступны только с Premium', openPremiumModal);
+      return;
+    }
     const url = await uploadToBucket(file, 'banners');
     if (url) {
       await sb.from('profiles').update({ banner_url: url }).eq('id', state.user.id);
@@ -311,16 +385,70 @@ function bindEvents() {
     showToast('Профиль', 'Баннер удалён');
   };
 
+  if (el('set-profile-bg-1')) el('set-profile-bg-1').oninput = previewProfileBgGradient;
+  if (el('set-profile-bg-2')) el('set-profile-bg-2').oninput = previewProfileBgGradient;
+
+  if (el('set-profile-bg-btn')) {
+    el('set-profile-bg-btn').onclick = () => {
+      if (!isUserPremium(state.profile)) {
+        openPremiumModal();
+        return;
+      }
+      el('set-profile-bg-file').click();
+    };
+  }
+
+  if (el('set-profile-bg-file')) {
+    el('set-profile-bg-file').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (!isUserPremium(state.profile)) {
+        e.target.value = '';
+        openPremiumModal();
+        return;
+      }
+      const url = await uploadToBucket(file, 'profile_bg');
+      if (url) {
+        await sb.from('profiles').update({ profile_bg: url }).eq('id', state.user.id);
+        await loadMyProfile();
+        openMyProfileModal();
+        showToast('Профиль', 'Фон профиля обновлён');
+      }
+      e.target.value = '';
+    };
+  }
+
+  if (el('remove-profile-bg-btn')) {
+    el('remove-profile-bg-btn').onclick = async () => {
+      await sb.from('profiles').update({ profile_bg: null }).eq('id', state.user.id);
+      await loadMyProfile();
+      openMyProfileModal();
+      showToast('Профиль', 'Фон профиля сброшен');
+    };
+  }
+
   el('save-profile-btn').onclick = async () => {
     const c1 = el('set-banner-color').value;
     const c2 = el('set-banner-color-2').value;
     const bannerColorValue = c1 === c2 ? c1 : `${c1},${c2}`;
-    await sb.from('profiles').update({
+    const payload = {
       display_name: el('set-display-name').value.trim(),
       bio: el('set-bio').value.trim(),
       avatar_color: el('set-avatar-color').value,
       banner_color: bannerColorValue
-    }).eq('id', state.user.id);
+    };
+    if (isUserPremium(state.profile)) {
+      const bg1 = el('set-profile-bg-1')?.value || '#140d24';
+      const bg2 = el('set-profile-bg-2')?.value || '#1d1433';
+      const existingBg = state.profile?.profile_bg || '';
+      if (!/^https?:\/\//i.test(existingBg)) {
+        payload.profile_bg = bg1 === bg2 ? bg1 : `${bg1},${bg2}`;
+      }
+      if (el('set-badge-emoji')) {
+        payload.premium_badge_emoji = el('set-badge-emoji').value || '⭐';
+      }
+    }
+    await sb.from('profiles').update(payload).eq('id', state.user.id);
     await loadMyProfile();
     openMyProfileModal();
     showToast('Профиль', 'Изменения сохранены');
@@ -498,8 +626,10 @@ function bindEvents() {
     const p = state.profilesMap.get(otherId);
     if (!p) return;
     applyBannerStyle(el('up-banner'), p.banner_url, p.banner_color);
+    applyProfileBg(el('up-body'), isUserPremium(p) ? p.profile_bg : '');
     renderAvatar(el('up-avatar'), p, p.display_name || p.username);
     el('up-name').textContent = p.display_name || p.username;
+    appendPremiumBadge(el('up-name'), p);
     el('up-username').textContent = '@' + (p.username || 'User').replace(/^@/, '');
     el('up-status').textContent = isOnline(p.last_seen) ? 'в сети' : 'не в сети';
     el('up-bio').textContent = p.bio || 'Нет описания';
