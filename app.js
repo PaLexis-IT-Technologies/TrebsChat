@@ -43,6 +43,7 @@ const state = {
   recordMode: null,
   pc: null,
   localStream: null,
+  screenStream: null,
   callRoomId: null,
   callPeerId: null,
   callStartTime: null,
@@ -51,7 +52,8 @@ const state = {
   presenceInterval: null,
   realtimeChannel: null,
   isMuted: false,
-  isCamOff: false,
+  isCamOff: true,
+  isScreenSharing: false,
   pendingOffer: null,
   pendingIceCandidates: []
 };
@@ -920,39 +922,72 @@ async function flushPendingIceCandidates() {
   }
 }
 
+async function renegotiateCall() {
+  if (!state.pc || !state.callRoomId || !state.callPeerId) return;
+  const offer = await state.pc.createOffer();
+  await state.pc.setLocalDescription(offer);
+  const { error } = await sb.from('call_signals').insert({
+    room_id: String(state.callRoomId),
+    sender_id: state.user.id,
+    receiver_id: state.callPeerId,
+    type: 'offer',
+    payload: { type: offer.type, sdp: offer.sdp, withVideo: true, renegotiate: true }
+  });
+  if (error) {
+    showToast('Ошибка переподключения видео', error.message);
+  }
+}
+
+async function attachVideoTrack(track, streamForPreview) {
+  if (!state.pc) return;
+  const videoSender = state.pc.getSenders().find((s) => s.track?.kind === 'video');
+  if (videoSender) {
+    await videoSender.replaceTrack(track);
+  } else {
+    state.pc.addTrack(track, streamForPreview);
+    await renegotiateCall();
+  }
+  el('local-video').srcObject = streamForPreview;
+}
+
 async function startCall(withVideo) {
   const room = state.rooms.find((r) => r.id === state.activeRoomId);
   const peerId = getOtherMemberId(room);
   if (!peerId) return;
   const peer = state.profilesMap.get(peerId);
-  state.callRoomId = room.id;
+  state.callRoomId = String(room.id);
   state.callPeerId = peerId;
   state.pendingIceCandidates = [];
   state.isMuted = false;
   state.isCamOff = !withVideo;
+  state.isScreenSharing = false;
   el('call-mute-btn').classList.remove('active');
   el('call-cam-btn').classList.toggle('active', !withVideo);
+  el('call-screen-btn').classList.remove('active');
   el('call-peer-name').textContent = peer?.display_name || peer?.username || 'Собеседник';
-  el('call-status-text').textContent = 'Вызов...';
+  el('call-status-text').textContent = withVideo ? 'Видеовызов...' : 'Аудиовызов...';
   el('call-accept-btn').classList.add('hidden');
   openModal('call-overlay');
 
   try {
     state.localStream = await getCallStream(withVideo);
+    const actualHasVideo = state.localStream.getVideoTracks().length > 0;
+    state.isCamOff = !actualHasVideo;
+    el('call-cam-btn').classList.toggle('active', !actualHasVideo);
     el('local-video').srcObject = state.localStream;
     setupPeerConnection();
     state.localStream.getTracks().forEach((t) => state.pc.addTrack(t, state.localStream));
     const offer = await state.pc.createOffer({
       offerToReceiveAudio: true,
-      offerToReceiveVideo: !!withVideo
+      offerToReceiveVideo: actualHasVideo
     });
     await state.pc.setLocalDescription(offer);
     const { error } = await sb.from('call_signals').insert({
-      room_id: room.id,
+      room_id: String(room.id),
       sender_id: state.user.id,
       receiver_id: peerId,
       type: 'offer',
-      payload: { type: offer.type, sdp: offer.sdp, withVideo: !!withVideo }
+      payload: { type: offer.type, sdp: offer.sdp, withVideo: actualHasVideo, renegotiate: false }
     });
     if (error) {
       showToast('Ошибка звонка', error.message);
@@ -971,14 +1006,19 @@ function setupPeerConnection() {
   }
   state.pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   state.pc.ontrack = (e) => {
+    const videoEl = el('remote-video');
     if (e.streams && e.streams[0]) {
-      el('remote-video').srcObject = e.streams[0];
+      videoEl.srcObject = e.streams[0];
+    } else {
+      const existing = videoEl.srcObject instanceof MediaStream ? videoEl.srcObject : new MediaStream();
+      existing.addTrack(e.track);
+      videoEl.srcObject = existing;
     }
   };
   state.pc.onicecandidate = (e) => {
     if (e.candidate && state.callRoomId && state.callPeerId) {
       sb.from('call_signals').insert({
-        room_id: state.callRoomId,
+        room_id: String(state.callRoomId),
         sender_id: state.user.id,
         receiver_id: state.callPeerId,
         type: 'ice',
@@ -1027,9 +1067,27 @@ async function handleCallSignal(sig) {
 
   try {
     if (sig.type === 'offer') {
+      if (sig.payload?.renegotiate && state.pc) {
+        await state.pc.setRemoteDescription(new RTCSessionDescription({
+          type: sig.payload.type,
+          sdp: sig.payload.sdp
+        }));
+        await flushPendingIceCandidates();
+        const answer = await state.pc.createAnswer();
+        await state.pc.setLocalDescription(answer);
+        await sb.from('call_signals').insert({
+          room_id: String(state.callRoomId),
+          sender_id: state.user.id,
+          receiver_id: state.callPeerId,
+          type: 'answer',
+          payload: { type: answer.type, sdp: answer.sdp, renegotiate: true }
+        });
+        return;
+      }
+
       state.pendingOffer = sig;
       state.pendingIceCandidates = [];
-      state.callRoomId = sig.room_id;
+      state.callRoomId = String(sig.room_id);
       state.callPeerId = sig.sender_id;
       const peer = state.profilesMap.get(sig.sender_id);
       const name = peer?.display_name || peer?.username || 'Входящий звонок';
@@ -1066,11 +1124,14 @@ async function acceptIncomingCall() {
 
   try {
     state.localStream = await getCallStream(withVideo);
+    const actualHasVideo = state.localStream.getVideoTracks().length > 0;
     el('local-video').srcObject = state.localStream;
     state.isMuted = false;
-    state.isCamOff = !withVideo;
+    state.isCamOff = !actualHasVideo;
+    state.isScreenSharing = false;
     el('call-mute-btn').classList.remove('active');
-    el('call-cam-btn').classList.toggle('active', !withVideo);
+    el('call-cam-btn').classList.toggle('active', !actualHasVideo);
+    el('call-screen-btn').classList.remove('active');
 
     setupPeerConnection();
     state.localStream.getTracks().forEach((t) => state.pc.addTrack(t, state.localStream));
@@ -1083,7 +1144,7 @@ async function acceptIncomingCall() {
     const answer = await state.pc.createAnswer();
     await state.pc.setLocalDescription(answer);
     await sb.from('call_signals').insert({
-      room_id: state.callRoomId,
+      room_id: String(state.callRoomId),
       sender_id: state.user.id,
       receiver_id: state.callPeerId,
       type: 'answer',
@@ -1099,7 +1160,7 @@ async function acceptIncomingCall() {
 async function endCall(notifyPeer) {
   if (notifyPeer && state.callRoomId && state.callPeerId) {
     await sb.from('call_signals').insert({
-      room_id: state.callRoomId,
+      room_id: String(state.callRoomId),
       sender_id: state.user.id,
       receiver_id: state.callPeerId,
       type: 'hangup',
@@ -1113,11 +1174,18 @@ async function endCall(notifyPeer) {
   if (state.localStream) {
     state.localStream.getTracks().forEach((t) => t.stop());
   }
+  if (state.screenStream) {
+    state.screenStream.getTracks().forEach((t) => t.stop());
+  }
   if (state.pc) {
     state.pc.close();
   }
   state.pc = null;
   state.localStream = null;
+  state.screenStream = null;
+  state.isScreenSharing = false;
+  state.isCamOff = true;
+  state.isMuted = false;
   state.pendingOffer = null;
   state.pendingIceCandidates = [];
   state.callRoomId = null;
@@ -1127,6 +1195,7 @@ async function endCall(notifyPeer) {
   el('call-timer').textContent = '00:00';
   el('call-status-text').textContent = 'Соединение...';
   el('call-mile-earned').textContent = '+0.00 MILE Coin';
+  el('call-screen-btn').classList.remove('active');
   closeModal('call-overlay');
 }
 
@@ -1907,20 +1976,68 @@ function bindEvents() {
     el('call-mute-btn').classList.toggle('active', state.isMuted);
   };
 
-  el('call-cam-btn').onclick = () => {
-    state.isCamOff = !state.isCamOff;
-    state.localStream?.getVideoTracks().forEach((t) => { t.enabled = !state.isCamOff; });
-    el('call-cam-btn').classList.toggle('active', state.isCamOff);
+  el('call-cam-btn').onclick = async () => {
+    if (!state.pc) return;
+    const existingVideoTrack = state.localStream?.getVideoTracks()[0];
+    if (existingVideoTrack && !state.isScreenSharing) {
+      state.isCamOff = !state.isCamOff;
+      existingVideoTrack.enabled = !state.isCamOff;
+      el('call-cam-btn').classList.toggle('active', state.isCamOff);
+      return;
+    }
+    try {
+      const camStream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const camTrack = camStream.getVideoTracks()[0];
+      if (state.screenStream) {
+        state.screenStream.getTracks().forEach((t) => t.stop());
+        state.screenStream = null;
+        state.isScreenSharing = false;
+        el('call-screen-btn').classList.remove('active');
+      }
+      if (state.localStream) {
+        state.localStream.getVideoTracks().forEach((t) => {
+          state.localStream.removeTrack(t);
+          t.stop();
+        });
+        state.localStream.addTrack(camTrack);
+      } else {
+        state.localStream = camStream;
+      }
+      state.isCamOff = false;
+      el('call-cam-btn').classList.remove('active');
+      await attachVideoTrack(camTrack, state.localStream);
+    } catch {
+      showToast('Камера', 'Не удалось включить камеру');
+    }
   };
 
   el('call-screen-btn').onclick = async () => {
     if (!state.pc) return;
+    if (state.isScreenSharing && state.screenStream) {
+      state.screenStream.getTracks().forEach((t) => t.stop());
+      state.screenStream = null;
+      state.isScreenSharing = false;
+      el('call-screen-btn').classList.remove('active');
+      const camTrack = state.localStream?.getVideoTracks()[0];
+      const videoSender = state.pc.getSenders().find((s) => s.track?.kind === 'video');
+      if (videoSender && camTrack) {
+        await videoSender.replaceTrack(camTrack);
+        el('local-video').srcObject = state.localStream;
+      } else if (videoSender) {
+        await videoSender.replaceTrack(null);
+      }
+      return;
+    }
     try {
       const screen = await navigator.mediaDevices.getDisplayMedia({ video: true });
       const track = screen.getVideoTracks()[0];
-      const sender = state.pc.getSenders().find((s) => s.track?.kind === 'video');
-      if (sender) sender.replaceTrack(track);
-      el('local-video').srcObject = screen;
+      state.screenStream = screen;
+      state.isScreenSharing = true;
+      el('call-screen-btn').classList.add('active');
+      track.onended = () => {
+        if (state.isScreenSharing) el('call-screen-btn').click();
+      };
+      await attachVideoTrack(track, screen);
     } catch {
       showToast('Экран', 'Не удалось запустить демонстрацию экрана');
     }
