@@ -853,8 +853,16 @@ function bindEvents() {
 
   el('unpin-btn').onclick = async () => {
     if (!state.activeRoomId) return;
-    await sb.from('rooms').update({ pinned_message_id: null }).eq('id', state.activeRoomId);
-    await loadRooms();
+    const { error } = await sb
+      .from('rooms')
+      .update({ pinned_message_id: null })
+      .eq('id', state.activeRoomId);
+    if (error) {
+      showToast('Не удалось открепить', error.message);
+      return;
+    }
+    const room = state.rooms.find((r) => r.id === state.activeRoomId);
+    if (room) room.pinned_message_id = null;
     renderPinnedBar();
   };
 

@@ -572,9 +572,18 @@ async function deleteMessage(msgId, hard) {
 }
 
 async function pinMessage(msgId) {
-  await sb.from('rooms').update({ pinned_message_id: msgId }).eq('id', state.activeRoomId);
-  await loadRooms();
+  const { error } = await sb
+    .from('rooms')
+    .update({ pinned_message_id: msgId })
+    .eq('id', state.activeRoomId);
+  if (error) {
+    showToast('Не удалось закрепить', error.message);
+    return;
+  }
+  const room = state.rooms.find((r) => r.id === state.activeRoomId);
+  if (room) room.pinned_message_id = msgId;
   renderPinnedBar();
+  showToast('Готово', 'Сообщение закреплено');
 }
 
 async function toggleReaction(msgId, emoji) {
