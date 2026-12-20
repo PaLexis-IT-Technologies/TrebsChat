@@ -1,6 +1,6 @@
 const SUPABASE_URL = 'https://tbkqkozxghopwsajtbeg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_azLi6g1BLT7qtHbo00-5NA_h0GxBFjK';
-const APP_VERSION = '0.0.31';
+const APP_VERSION = '0.0.32';
 const CALL_MILE_PER_MINUTE = 0.12;
 const MILE_TO_TREB_RATE = 25;
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -448,4 +448,14 @@ function generateThemeFromAccent(accentHex, isLight) {
     bubbleOut: mixHex('#1f1933', accent, 0.65),
     bubbleIn: mixHex('#181a24', accent, 0.14)
   };
+}
+
+function formatCoin(value) {
+  const num = Number(value || 0);
+  return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function isOwnerAdmin() {
+  const uname = (state.profile?.username || '').replace(/^@/, '').toLowerCase();
+  return uname === SYSTEM_CHANNEL_OWNER_USERNAME.toLowerCase();
 }

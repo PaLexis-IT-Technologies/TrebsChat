@@ -278,6 +278,7 @@ function bindEvents() {
     openPremiumModal();
   };
 
+
   document.querySelectorAll('.ct-mode-btn').forEach((btn) => {
     btn.onclick = () => {
       document.querySelectorAll('.ct-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
@@ -379,11 +380,18 @@ function bindEvents() {
       showToast('Trebs Premium', 'Анимированные аватарки доступны только с Premium', openPremiumModal);
       return;
     }
-    const url = await uploadToBucket(file, 'avatars');
-    if (url) {
-      await sb.from('profiles').update({ avatar_url: url }).eq('id', state.user.id);
-      await loadMyProfile();
-      openMyProfileModal();
+    const saveAvatar = async (finalFile) => {
+      const url = await uploadToBucket(finalFile, 'avatars');
+      if (url) {
+        await sb.from('profiles').update({ avatar_url: url }).eq('id', state.user.id);
+        await loadMyProfile();
+        openMyProfileModal();
+      }
+    };
+    if (animated) {
+      await saveAvatar(file);
+    } else {
+      openImageCropper(file, { title: 'Позиция аватара', shape: 'circle', outW: 512, outH: 512 }, saveAvatar);
     }
     e.target.value = '';
   };
@@ -398,11 +406,18 @@ function bindEvents() {
       showToast('Trebs Premium', 'Анимированные баннеры доступны только с Premium', openPremiumModal);
       return;
     }
-    const url = await uploadToBucket(file, 'banners');
-    if (url) {
-      await sb.from('profiles').update({ banner_url: url }).eq('id', state.user.id);
-      await loadMyProfile();
-      openMyProfileModal();
+    const saveBanner = async (finalFile) => {
+      const url = await uploadToBucket(finalFile, 'banners');
+      if (url) {
+        await sb.from('profiles').update({ banner_url: url }).eq('id', state.user.id);
+        await loadMyProfile();
+        openMyProfileModal();
+      }
+    };
+    if (animated) {
+      await saveBanner(file);
+    } else {
+      openImageCropper(file, { title: 'Позиция баннера', shape: 'banner', outW: 1200, outH: 400 }, saveBanner);
     }
     e.target.value = '';
   };
@@ -443,12 +458,20 @@ function bindEvents() {
         openPremiumModal();
         return;
       }
-      const url = await uploadToBucket(file, 'profile_bg');
-      if (url) {
-        await sb.from('profiles').update({ profile_bg: url }).eq('id', state.user.id);
-        await loadMyProfile();
-        openMyProfileModal();
-        showToast('Профиль', 'Фон профиля обновлён');
+      const animated = await isAnimatedMedia(file);
+      const saveBg = async (finalFile) => {
+        const url = await uploadToBucket(finalFile, 'profile_bg');
+        if (url) {
+          await sb.from('profiles').update({ profile_bg: url }).eq('id', state.user.id);
+          await loadMyProfile();
+          openMyProfileModal();
+          showToast('Профиль', 'Фон профиля обновлён');
+        }
+      };
+      if (animated) {
+        await saveBg(file);
+      } else {
+        openImageCropper(file, { title: 'Позиция фона профиля', shape: 'bg', outW: 900, outH: 1200 }, saveBg);
       }
       e.target.value = '';
     };
@@ -536,8 +559,8 @@ function bindEvents() {
   };
 
   el('wallet-btn').onclick = () => {
-    el('wallet-treb').textContent = Number(state.profile?.coins || 0).toFixed(2);
-    el('wallet-mile').textContent = Number(state.profile?.mile_coins || 0).toFixed(2);
+    el('wallet-treb').textContent = formatCoin(state.profile?.coins);
+    el('wallet-mile').textContent = formatCoin(state.profile?.mile_coins);
     el('wallet-address').textContent = state.profile?.wallet_address || state.user.id;
     el('wallet-msg').textContent = '';
     openModal('wallet-modal');
@@ -557,7 +580,7 @@ function bindEvents() {
     }
     el('wallet-msg').textContent = 'Перевод выполнен';
     await loadMyProfile();
-    el('wallet-treb').textContent = Number(state.profile?.coins || 0).toFixed(2);
+    el('wallet-treb').textContent = formatCoin(state.profile?.coins);
     el('transfer-amount').value = '';
 
     await loadAllProfiles();
@@ -573,9 +596,8 @@ function bindEvents() {
           room_id: dmRoomId,
           user_id: state.user.id,
           username: state.profile?.username || 'User',
-          content: `Перевод: ${fromTag} → ${toTag} • ${amount.toFixed(2)} TREB Coin`,
-          msg_type: 'system',
-          is_silent: false
+          content: `Перевод: ${fromTag} → ${toTag} • ${formatCoin(amount)} TREB Coin`,
+          msg_type: 'system',is_silent: false
         });
         if (state.activeRoomId === dmRoomId) {
           await loadMessages(dmRoomId);
@@ -724,22 +746,44 @@ function bindEvents() {
   el('cs-avatar-file').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file || !state.activeRoomId) return;
-    const url = await uploadToBucket(file, 'channels');
-    if (url) {
-      await sb.from('rooms').update({ avatar_url: url }).eq('id', state.activeRoomId);
-      await loadRooms();
+    const roomId = state.activeRoomId;
+    const animated = await isAnimatedMedia(file);
+    const saveChAvatar = async (finalFile) => {
+      const url = await uploadToBucket(finalFile, 'channels');
+      if (url) {
+        await sb.from('rooms').update({ avatar_url: url }).eq('id', roomId);
+        await loadRooms();
+        showToast('Канал', 'Аватар канала обновлён');
+      }
+    };
+    if (animated) {
+      await saveChAvatar(file);
+    } else {
+      openImageCropper(file, { title: 'Позиция аватара канала', shape: 'circle', outW: 512, outH: 512 }, saveChAvatar);
     }
+    e.target.value = '';
   };
 
   el('cs-banner-btn').onclick = () => el('cs-banner-file').click();
   el('cs-banner-file').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file || !state.activeRoomId) return;
-    const url = await uploadToBucket(file, 'channels');
-    if (url) {
-      await sb.from('rooms').update({ banner_url: url }).eq('id', state.activeRoomId);
-      await loadRooms();
+    const roomId = state.activeRoomId;
+    const animated = await isAnimatedMedia(file);
+    const saveChBanner = async (finalFile) => {
+      const url = await uploadToBucket(finalFile, 'channels');
+      if (url) {
+        await sb.from('rooms').update({ banner_url: url }).eq('id', roomId);
+        await loadRooms();
+        showToast('Канал', 'Баннер канала обновлён');
+      }
+    };
+    if (animated) {
+      await saveChBanner(file);
+    } else {
+      openImageCropper(file, { title: 'Позиция баннера канала', shape: 'banner', outW: 1200, outH: 400 }, saveChBanner);
     }
+    e.target.value = '';
   };
 
   if (el('cs-banner-color')) el('cs-banner-color').oninput = previewChannelBannerGradient;
@@ -752,12 +796,21 @@ function bindEvents() {
     el('cs-bg-file').onchange = async (e) => {
       const file = e.target.files[0];
       if (!file || !state.activeRoomId) return;
-      const url = await uploadToBucket(file, 'channels');
-      if (url) {
-        await sb.from('rooms').update({ profile_bg: url }).eq('id', state.activeRoomId);
-        await loadRooms();
-        openChannelSettings();
-        showToast('Канал', 'Фон канала обновлён');
+      const roomId = state.activeRoomId;
+      const animated = await isAnimatedMedia(file);
+      const saveChBg = async (finalFile) => {
+        const url = await uploadToBucket(finalFile, 'channels');
+        if (url) {
+          await sb.from('rooms').update({ profile_bg: url }).eq('id', roomId);
+          await loadRooms();
+          openChannelSettings();
+          showToast('Канал', 'Фон канала обновлён');
+        }
+      };
+      if (animated) {
+        await saveChBg(file);
+      } else {
+        openImageCropper(file, { title: 'Позиция фона канала', shape: 'bg', outW: 900, outH: 1200 }, saveChBg);
       }
       e.target.value = '';
     };
@@ -958,3 +1011,157 @@ document.addEventListener('DOMContentLoaded', () => {
   bindEvents();
   initSession();
 });
+
+const cropState = {
+  img: null,
+  shape: 'circle',
+  outW: 512,
+  outH: 512,
+  scale: 1,
+  baseScale: 1,
+  offsetX: 0,
+  offsetY: 0,
+  dragging: false,
+  startX: 0,
+  startY: 0,
+  onConfirm: null,
+  fileName: 'cropped.jpg'
+};
+
+function getCropBoxSize() {
+  const stage = el('crop-stage');
+  return { w: stage.clientWidth || 300, h: stage.clientHeight || 300 };
+}
+
+function clampCropOffset() {
+  if (!cropState.img) return;
+  const { w, h } = getCropBoxSize();
+  const s = cropState.baseScale * cropState.scale;
+  const drawW = cropState.img.width * s;
+  const drawH = cropState.img.height * s;
+  const maxX = Math.max(0, (drawW - w) / 2);
+  const maxY = Math.max(0, (drawH - h) / 2);
+  cropState.offsetX = Math.max(-maxX, Math.min(maxX, cropState.offsetX));
+  cropState.offsetY = Math.max(-maxY, Math.min(maxY, cropState.offsetY));
+}
+
+function renderCropPreview() {
+  if (!cropState.img) return;
+  const imgEl = el('crop-image');
+  const s = cropState.baseScale * cropState.scale;
+  const drawW = cropState.img.width * s;
+  const drawH = cropState.img.height * s;
+  imgEl.style.width = `${drawW}px`;
+  imgEl.style.height = `${drawH}px`;
+  imgEl.style.transform = `translate(calc(-50% + ${cropState.offsetX}px), calc(-50% + ${cropState.offsetY}px))`;
+}
+
+function initCropBindings() {
+  const stage = el('crop-stage');
+  const zoom = el('crop-zoom');
+  const resetBtn = el('crop-reset-btn');
+  const applyBtn = el('crop-apply-btn');
+  if (!stage || stage.dataset.ready) return;
+  stage.dataset.ready = '1';
+
+  stage.addEventListener('pointerdown', (e) => {
+    cropState.dragging = true;
+    cropState.startX = e.clientX - cropState.offsetX;
+    cropState.startY = e.clientY - cropState.offsetY;
+    stage.setPointerCapture(e.pointerId);
+  });
+
+  stage.addEventListener('pointermove', (e) => {
+    if (!cropState.dragging) return;
+    cropState.offsetX = e.clientX - cropState.startX;
+    cropState.offsetY = e.clientY - cropState.startY;
+    clampCropOffset();
+    renderCropPreview();
+  });
+
+  const stopDrag = () => { cropState.dragging = false; };
+  stage.addEventListener('pointerup', stopDrag);
+  stage.addEventListener('pointercancel', stopDrag);
+
+  if (zoom) {
+    zoom.oninput = () => {
+      cropState.scale = parseFloat(zoom.value) || 1;
+      clampCropOffset();
+      renderCropPreview();
+    };
+  }
+
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      cropState.scale = 1;
+      cropState.offsetX = 0;
+      cropState.offsetY = 0;
+      if (zoom) zoom.value = '1';
+      renderCropPreview();
+    };
+  }
+
+  if (applyBtn) {
+    applyBtn.onclick = async () => {
+      if (!cropState.img || !cropState.onConfirm) return;
+      const { w, h } = getCropBoxSize();
+      const canvas = document.createElement('canvas');
+      canvas.width = cropState.outW;
+      canvas.height = cropState.outH;
+      const ctx = canvas.getContext('2d');
+      const s = cropState.baseScale * cropState.scale;
+      const ratioX = cropState.outW / w;
+      const ratioY = cropState.outH / h;
+      const drawW = cropState.img.width * s * ratioX;
+      const drawH = cropState.img.height * s * ratioY;
+      const dx = (cropState.outW - drawW) / 2 + cropState.offsetX * ratioX;
+      const dy = (cropState.outH - drawH) / 2 + cropState.offsetY * ratioY;
+      ctx.fillStyle = '#0f0a1a';
+      ctx.fillRect(0, 0, cropState.outW, cropState.outH);
+      ctx.drawImage(cropState.img, dx, dy, drawW, drawH);
+      canvas.toBlob(async (blob) => {
+        if (!blob) return;
+        const outFile = new File([blob], cropState.fileName, { type: 'image/jpeg' });
+        const cb = cropState.onConfirm;
+        closeModal('image-crop-modal');
+        await cb(outFile);
+      }, 'image/jpeg', 0.92);
+    };
+  }
+}
+
+function openImageCropper(file, opts, onConfirm) {
+  if (!file || !file.type.startsWith('image/')) return;
+  initCropBindings();
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      cropState.img = img;
+      cropState.shape = opts.shape || 'circle';
+      cropState.outW = opts.outW || 512;
+      cropState.outH = opts.outH || 512;
+      cropState.scale = 1;
+      cropState.offsetX = 0;
+      cropState.offsetY = 0;
+      cropState.onConfirm = onConfirm;
+      cropState.fileName = (file.name || 'image').replace(/\.[^.]+$/, '') + '.jpg';
+
+      el('crop-modal-title').textContent = opts.title || 'Позиция изображения';
+      const stage = el('crop-stage');
+      stage.className = 'crop-stage crop-' + cropState.shape;
+      el('crop-image').src = reader.result;
+      if (el('crop-zoom')) el('crop-zoom').value = '1';
+
+      openModal('image-crop-modal');
+      requestAnimationFrame(() => {
+        const { w, h } = getCropBoxSize();
+        cropState.baseScale = Math.max(w / img.width, h / img.height);
+        clampCropOffset();
+        renderCropPreview();
+      });
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}

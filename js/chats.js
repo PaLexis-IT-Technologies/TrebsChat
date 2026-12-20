@@ -261,6 +261,7 @@ function updateActiveHeader(room) {
   el('composer').classList.toggle('hidden', !canCompose);
   el('channel-readonly-bar').classList.toggle('hidden', canCompose);
   if (!canCompose) {
+    el('channel-sub-toggle-bar').classList.toggle('hidden', isSystemChannel(room));
     el('channel-sub-toggle-bar').textContent = isMember ? 'Отписаться' : 'Подписаться';
   }
 }
@@ -371,7 +372,7 @@ function renderMessages() {
     if (!mine) {
       const av = document.createElement('div');
       av.className = 'avatar small';
-      renderAvatar(av, sysRoom ? { avatar_color: '#7c3aed', avatar_emoji: 'T' } : (sender || {}), sysRoom ? 'Trebs Chat' : m.username);
+      renderAvatar(av, sender || {}, m.username);
       row.appendChild(av);
     }
 
