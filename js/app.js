@@ -786,6 +786,7 @@ function bindEvents() {
     e.target.value = '';
   };
 
+
   if (el('cs-banner-color')) el('cs-banner-color').oninput = previewChannelBannerGradient;
   if (el('cs-banner-color-2')) el('cs-banner-color-2').oninput = previewChannelBannerGradient;
   if (el('cs-bg-1')) el('cs-bg-1').oninput = previewChannelBgGradient;
@@ -1061,8 +1062,11 @@ function initCropBindings() {
   const zoom = el('crop-zoom');
   const resetBtn = el('crop-reset-btn');
   const applyBtn = el('crop-apply-btn');
+  const cancelBtn = el('crop-cancel-btn');
   if (!stage || stage.dataset.ready) return;
   stage.dataset.ready = '1';
+
+  if (cancelBtn) cancelBtn.onclick = () => closeModal('image-crop-modal');
 
   stage.addEventListener('pointerdown', (e) => {
     cropState.dragging = true;

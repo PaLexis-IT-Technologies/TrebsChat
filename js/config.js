@@ -193,12 +193,12 @@ function applyTheme(theme) {
     if (!ct) {
       try { ct = JSON.parse(localStorage.getItem('trebs_custom_theme') || 'null'); } catch (e) { ct = null; }
     }
-    if (ct && isUserPremium(state.profile)) {
+    if (ct && (!state.profile || isUserPremium(state.profile))) {
       document.body.setAttribute('data-theme', 'custom');
       localStorage.setItem('trebs_theme', 'custom');
       localStorage.setItem('trebs_custom_theme', JSON.stringify(ct));
       applyCustomThemeVars(ct);
-    } else {
+    } else if (state.profile) {
       clearCustomThemeVars();
       document.body.setAttribute('data-theme', 'purple');
       localStorage.setItem('trebs_theme', 'purple');
@@ -319,7 +319,7 @@ function renderAvatar(node, data, fallbackName) {
   node.style.backgroundImage = '';
   node.textContent = '';
   node.style.backgroundColor = data?.avatar_color || '#7c3aed';
-  const avatarUrl = safeUrl(data?.avatar_url);
+  const avatarUrl = safeImageUrl(data?.avatar_url);
   if (avatarUrl) {
     node.style.backgroundImage = `url("${avatarUrl}")`;
   } else {
@@ -394,6 +394,14 @@ function safeUrl(url) {
   if (!url || typeof url !== 'string') return '';
   const trimmed = url.trim();
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return '';
+}
+
+function safeImageUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(trimmed)) return trimmed;
   return '';
 }
 
