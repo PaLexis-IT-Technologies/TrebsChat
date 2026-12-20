@@ -278,6 +278,42 @@ function bindEvents() {
     openPremiumModal();
   };
 
+  document.querySelectorAll('.ct-mode-btn').forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll('.ct-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      const mode = btn.dataset.ctmode;
+      if (el('ct-simple-panel')) el('ct-simple-panel').classList.toggle('hidden', mode !== 'simple');
+      if (el('ct-full-panel')) el('ct-full-panel').classList.toggle('hidden', mode !== 'full');
+    };
+  });
+
+  const applySimpleTheme = () => {
+    if (!isUserPremium(state.profile)) {
+      showToast('Trebs Premium', 'Свои темы доступны только с подпиской Premium');
+      return;
+    }
+    const accent = el('ct-simple-accent')?.value || '#7c3aed';
+    const isLight = (el('ct-simple-mode')?.value || 'dark') === 'light';
+    const generated = generateThemeFromAccent(accent, isLight);
+    const map = {
+      'ct-bg': generated.bg,
+      'ct-surface': generated.surface,
+      'ct-surface2': generated.surface2,
+      'ct-border': generated.border,
+      'ct-text': generated.text,
+      'ct-accent': generated.accent,
+      'ct-bubble-out': generated.bubbleOut,
+      'ct-bubble-in': generated.bubbleIn
+    };
+    Object.entries(map).forEach(([id, val]) => {
+      if (el(id)) el(id).value = val;
+    });
+    applyCustomThemeVars(generated);
+    document.body.setAttribute('data-theme', 'custom');
+  };
+  if (el('ct-simple-accent')) el('ct-simple-accent').oninput = applySimpleTheme;
+  if (el('ct-simple-mode')) el('ct-simple-mode').onchange = applySimpleTheme;
+
   ['ct-bg', 'ct-surface', 'ct-surface2', 'ct-border', 'ct-text', 'ct-accent', 'ct-bubble-out', 'ct-bubble-in'].forEach((id) => {
     if (el(id)) {
       el(id).oninput = () => {
@@ -706,16 +742,58 @@ function bindEvents() {
     }
   };
 
+  if (el('cs-banner-color')) el('cs-banner-color').oninput = previewChannelBannerGradient;
+  if (el('cs-banner-color-2')) el('cs-banner-color-2').oninput = previewChannelBannerGradient;
+  if (el('cs-bg-1')) el('cs-bg-1').oninput = previewChannelBgGradient;
+  if (el('cs-bg-2')) el('cs-bg-2').oninput = previewChannelBgGradient;
+
+  if (el('cs-bg-btn')) el('cs-bg-btn').onclick = () => el('cs-bg-file')?.click();
+  if (el('cs-bg-file')) {
+    el('cs-bg-file').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file || !state.activeRoomId) return;
+      const url = await uploadToBucket(file, 'channels');
+      if (url) {
+        await sb.from('rooms').update({ profile_bg: url }).eq('id', state.activeRoomId);
+        await loadRooms();
+        openChannelSettings();
+        showToast('Канал', 'Фон канала обновлён');
+      }
+      e.target.value = '';
+    };
+  }
+  if (el('cs-bg-remove-btn')) {
+    el('cs-bg-remove-btn').onclick = async () => {
+      if (!state.activeRoomId) return;
+      await sb.from('rooms').update({ profile_bg: null }).eq('id', state.activeRoomId);
+      await loadRooms();
+      openChannelSettings();
+      showToast('Канал', 'Фон канала сброшен');
+    };
+  }
+
   el('cs-save-btn').onclick = async () => {
     if (!state.activeRoomId) return;
-    await sb.from('rooms').update({
-      name: el('cs-name').value.trim(),
-      channel_username: el('cs-username').value.trim().replace(/^@/, ''),
+    const curRoom = state.rooms.find((r) => r.id === state.activeRoomId);
+    const sys = isSystemChannel(curRoom);
+    const bc1 = el('cs-banner-color')?.value || '#7c3aed';
+    const bc2 = el('cs-banner-color-2')?.value || '#ec4899';
+    const chPayload = {
+      name: sys ? 'Trebs Chat' : el('cs-name').value.trim(),
+      channel_username: sys ? 'TrebsChat' : el('cs-username').value.trim().replace(/^@/, ''),
       description: el('cs-desc').value.trim(),
-      is_public: el('cs-public').checked,
-      sign_messages: el('cs-sign').checked,
-      show_views: el('cs-views').checked
-    }).eq('id', state.activeRoomId);
+      is_public: sys ? true : el('cs-public').checked,
+      sign_messages: sys ? false : el('cs-sign').checked,
+      show_views: el('cs-views').checked,
+      avatar_color: el('cs-avatar-color')?.value || '#7c3aed',
+      banner_color: bc1 === bc2 ? bc1 : `${bc1},${bc2}`
+    };
+    if (!/^https?:\/\//i.test(curRoom?.profile_bg || '')) {
+      const g1 = el('cs-bg-1')?.value || '#140d24';
+      const g2 = el('cs-bg-2')?.value || '#1d1433';
+      chPayload.profile_bg = g1 === g2 ? g1 : `${g1},${g2}`;
+    }
+    await sb.from('rooms').update(chPayload).eq('id', state.activeRoomId);
     await loadRooms();
     showToast('Канал', 'Настройки сохранены');
   };
@@ -742,7 +820,7 @@ function bindEvents() {
   el('delete-chat-btn').onclick = async () => {
     if (!state.activeRoomId) return;
     const room = state.rooms.find((r) => r.id === state.activeRoomId);
-    if (room?.is_channel && room.name === OFFICIAL_CHANNEL_NAME) return;
+    if (isSystemChannel(room)) return;
     await sb.from('rooms').delete().eq('id', state.activeRoomId);
     state.activeRoomId = null;
     el('active-chat').classList.add('hidden');
