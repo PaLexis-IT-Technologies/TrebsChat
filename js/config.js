@@ -1,6 +1,6 @@
 const SUPABASE_URL = 'https://tbkqkozxghopwsajtbeg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_azLi6g1BLT7qtHbo00-5NA_h0GxBFjK';
-const APP_VERSION = '0.0.33';
+const APP_VERSION = '0.1.0';
 const CALL_MILE_PER_MINUTE = 0.12;
 const MILE_TO_TREB_RATE = 25;
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -9,7 +9,7 @@ const ONLINE_WINDOW_MS = 65000;
 const OFFICIAL_CHANNEL_NAME = 'Trebs Chat';
 const SYSTEM_CHANNEL_USERNAME = 'TrebsChat';
 const SYSTEM_CHANNEL_OWNER_USERNAME = 'Zadi';
-const CHANNEL_REACTIONS = ['👍', '❤️', '🔥', '🎉', '👏'];
+const CHANNEL_REACTIONS = ['👍', '❤️', '🔥', '🎉', '👏', '😂', '😮'];
 const PREMIUM_REACTIONS = ['💎', '⚡', '🚀', '👑', '🌟'];
 const PREMIUM_PLANS = [
   { months: 1, days: 30, price: 499, label: '1 месяц', discount: 0, badge: '' },
@@ -18,21 +18,22 @@ const PREMIUM_PLANS = [
   { months: 12, days: 360, price: 4599, label: '12 месяцев', discount: 23.2, badge: '−23%' }
 ];
 const DEFAULT_CUSTOM_THEME = {
-  bg: '#0c0716',
-  surface: '#140d24',
-  surface2: '#1d1433',
-  border: '#2d204d',
-  text: '#f3effc',
-  muted: '#9c8ec0',
-  accent: '#7c3aed',
-  bubbleOut: '#7c3aed',
-  bubbleIn: '#1b1330'
+  bg: '#09090b',
+  surface: '#111114',
+  surface2: '#1a1a1f',
+  border: '#27272e',
+  text: '#f1efea',
+  muted: '#8f8d88',
+  accent: '#ff4d1c',
+  bubbleOut: '#ff4d1c',
+  bubbleIn: '#18181d'
 };
 
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' }
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' }
 ];
 
 function getActiveSupabaseUrl() {
@@ -63,9 +64,17 @@ const state = {
   activeRoomId: null,
   activeFilter: 'all',
   searchQuery: '',
+  chatSearchQuery: '',
   messages: [],
   viewsMap: new Map(),
   reactionsMap: new Map(),
+  replyToMessage: null,
+  editingMessage: null,
+  forwardingMessage: null,
+  typingUsers: new Map(),
+  typingTimers: new Map(),
+  lastTypingSentAt: 0,
+  typingChannel: null,
   silentPostMode: false,
   mediaRecorder: null,
   recordChunks: [],
@@ -79,8 +88,15 @@ const state = {
   callTimerInterval: null,
   callRewardInterval: null,
   callPollInterval: null,
+  idleCallPollInterval: null,
   callRingTimeout: null,
   callConnectTimeout: null,
+  callIceRestartTimer: null,
+  callAudioCtx: null,
+  callAnalyser: null,
+  callMeterRaf: null,
+  callRingInterval: null,
+  callFacingMode: 'user',
   callSinceIso: null,
   callWasConnected: false,
   callIsIncoming: false,
@@ -93,13 +109,18 @@ const state = {
   isCamOff: true,
   isScreenSharing: false,
   pendingOffer: null,
-  pendingIceCandidates: []
+  pendingIceCandidates: [],
+  shopItems: [],
+  userInventory: [],
+  userGifts: [],
+  isSpinningCase: false
 };
 
 const el = (id) => document.getElementById(id);
 
 function showToast(title, text, onClick) {
   const container = el('toast-container');
+  if (!container) return;
   const item = document.createElement('div');
   item.className = 'toast';
   const t = document.createElement('strong');
@@ -248,7 +269,7 @@ function applyCustomThemeVars(ct) {
 }
 
 function applyTheme(theme) {
-  const t = theme || localStorage.getItem('trebs_theme') || 'purple';
+  const t = theme || localStorage.getItem('trebs_theme') || 'monolith';
   if (t === 'custom') {
     let ct = state.profile?.custom_theme || null;
     if (!ct) {
@@ -261,15 +282,15 @@ function applyTheme(theme) {
       applyCustomThemeVars(ct);
     } else if (state.profile) {
       clearCustomThemeVars();
-      document.body.setAttribute('data-theme', 'purple');
-      localStorage.setItem('trebs_theme', 'purple');
+      document.body.setAttribute('data-theme', 'monolith');
+      localStorage.setItem('trebs_theme', 'monolith');
     }
   } else {
     clearCustomThemeVars();
     document.body.setAttribute('data-theme', t);
     localStorage.setItem('trebs_theme', t);
   }
-  const active = document.body.getAttribute('data-theme') || 'purple';
+  const active = document.body.getAttribute('data-theme') || 'monolith';
   document.querySelectorAll('.theme-chip').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.theme === active);
   });
@@ -287,7 +308,7 @@ function applyProfileBg(node, bgValue) {
   const val = String(bgValue).trim();
   if (/^https?:\/\//i.test(val)) {
     node.style.backgroundColor = '';
-    node.style.backgroundImage = `linear-gradient(180deg, rgba(10, 8, 18, 0.55), rgba(10, 8, 18, 0.78)), url("${val}")`;
+    node.style.backgroundImage = `linear-gradient(180deg, rgba(9, 9, 11, 0.58), rgba(9, 9, 11, 0.82)), url("${val}")`;
     return;
   }
   const [c1, c2] = parseBannerColors(val);
@@ -317,7 +338,7 @@ async function isAnimatedMedia(file) {
 }
 
 function parseBannerColors(val) {
-  if (!val) return ['#7c3aed', '#7c3aed'];
+  if (!val) return ['#ff4d1c', '#18181d'];
   const parts = String(val).split(',').map((s) => s.trim()).filter(Boolean);
   if (parts.length >= 2) return [parts[0], parts[1]];
   return [parts[0], parts[0]];
@@ -344,7 +365,7 @@ function autoResizeMsgInput() {
   const input = el('msg-input');
   if (!input) return;
   input.style.height = 'auto';
-  const maxH = 100;
+  const maxH = 110;
   if (input.scrollHeight <= maxH) {
     input.style.height = Math.max(40, input.scrollHeight) + 'px';
     input.style.overflowY = 'hidden';
@@ -379,7 +400,11 @@ function renderAvatar(node, data, fallbackName) {
   const label = (fallbackName || data?.display_name || data?.username || 'U').trim();
   node.style.backgroundImage = '';
   node.textContent = '';
-  node.style.backgroundColor = data?.avatar_color || '#7c3aed';
+  node.style.backgroundColor = data?.avatar_color || '#ff4d1c';
+  node.className = node.className.replace(/\bpstyle-[a-z0-9_-]+/g, '').trim();
+  if (data?.active_profile_style) {
+    node.classList.add('pstyle-' + data.active_profile_style);
+  }
   const avatarUrl = safeImageUrl(data?.avatar_url);
   if (avatarUrl) {
     node.style.backgroundImage = `url("${avatarUrl}")`;
@@ -399,14 +424,16 @@ function getRoomDisplay(room) {
     const sys = isSystemChannel(room);
     return {
       title: sys ? 'Trebs Chat' : (room.name || 'Чат'),
-      avatarData: sys ? { ...room, avatar_color: room.avatar_color || '#7c3aed', avatar_emoji: room.avatar_emoji || 'T' } : room,
+      avatarData: sys ? { ...room, avatar_color: room.avatar_color || '#ff4d1c', avatar_emoji: room.avatar_emoji || 'T' } : room,
       online: false,
       isSystem: sys,
-      subtitle: sys
-        ? 'Системные сообщения • @TrebsChat'
-        : (room.is_channel
-          ? `${room.is_public ? 'Публичный канал' : 'Приватный канал'} • ${(room.members || []).length} подп.`
-          : `${(room.members || []).length} участн.`)
+      subtitle: room.last_message_preview
+        ? room.last_message_preview
+        : (sys
+          ? 'Системные сообщения • @TrebsChat'
+          : (room.is_channel
+            ? `${room.is_public ? 'Публичный канал' : 'Приватный канал'} • ${(room.members || []).length} подп.`
+            : `${(room.members || []).length} участн.`))
     };
   }
   const otherId = getOtherMemberId(room);
@@ -416,7 +443,9 @@ function getRoomDisplay(room) {
     title: p?.display_name || p?.username || room.name || 'Личный чат',
     avatarData: p || {},
     online,
-    subtitle: `${p?.username ? '@' + p.username.replace(/^@/, '') + ' • ' : ''}${online ? 'в сети' : 'не в сети'}`
+    subtitle: room.last_message_preview
+      ? room.last_message_preview
+      : `${p?.username ? '@' + p.username.replace(/^@/, '') + ' • ' : ''}${online ? 'в сети' : 'не в сети'}`
   };
 }
 
@@ -485,7 +514,7 @@ function validateUploadFile(file) {
 }
 
 function hexToRgb(hex) {
-  const clean = (hex || '#7c3aed').replace('#', '');
+  const clean = (hex || '#ff4d1c').replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean.padEnd(6, '0').slice(0, 6);
   const num = parseInt(full, 16);
   return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
@@ -500,30 +529,30 @@ function mixHex(hex1, hex2, ratio) {
 }
 
 function generateThemeFromAccent(accentHex, isLight) {
-  const accent = /^#[0-9a-f]{6}$/i.test(accentHex || '') ? accentHex : '#7c3aed';
+  const accent = /^#[0-9a-f]{6}$/i.test(accentHex || '') ? accentHex : '#ff4d1c';
   if (isLight) {
     return {
-      bg: mixHex('#f5f7fb', accent, 0.06),
-      surface: mixHex('#ffffff', accent, 0.03),
-      surface2: mixHex('#eef1f7', accent, 0.08),
-      border: mixHex('#d5dbe6', accent, 0.16),
-      text: '#111827',
-      muted: '#5b6475',
+      bg: mixHex('#f1efea', accent, 0.04),
+      surface: mixHex('#faf9f6', accent, 0.02),
+      surface2: mixHex('#e7e4dc', accent, 0.06),
+      border: mixHex('#d1cdc2', accent, 0.14),
+      text: '#0d0d10',
+      muted: '#5e5c56',
       accent,
-      bubbleOut: mixHex(accent, '#ffffff', 0.15),
-      bubbleIn: mixHex('#e8ecf4', accent, 0.06)
+      bubbleOut: accent,
+      bubbleIn: mixHex('#e7e4dc', accent, 0.05)
     };
   }
   return {
-    bg: mixHex('#09090d', accent, 0.10),
-    surface: mixHex('#111218', accent, 0.13),
-    surface2: mixHex('#181a24', accent, 0.16),
-    border: mixHex('#272a38', accent, 0.22),
-    text: '#f5f7fb',
-    muted: '#9ca3b5',
+    bg: mixHex('#09090b', accent, 0.06),
+    surface: mixHex('#111114', accent, 0.08),
+    surface2: mixHex('#1a1a1f', accent, 0.10),
+    border: mixHex('#27272e', accent, 0.16),
+    text: '#f1efea',
+    muted: '#8f8d88',
     accent,
-    bubbleOut: mixHex('#1f1933', accent, 0.65),
-    bubbleIn: mixHex('#181a24', accent, 0.14)
+    bubbleOut: accent,
+    bubbleIn: mixHex('#18181d', accent, 0.09)
   };
 }
 
@@ -546,4 +575,18 @@ async function checkEndpointPing(url) {
   } catch (err) {
     return { ok: false, ms: 0, error: err?.message || 'Нет соединения' };
   }
+}
+
+function updateDynamicIsland(mode, text) {
+  const island = el('dynamic-island');
+  if (!island) return;
+  if (!mode || !text) {
+    island.classList.add('hidden');
+    island.textContent = '';
+    island.dataset.mode = '';
+    return;
+  }
+  island.dataset.mode = mode;
+  island.textContent = text;
+  island.classList.remove('hidden');
 }

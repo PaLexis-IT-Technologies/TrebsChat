@@ -5,10 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Trebs Chat</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23000000'/%3E%3Cpath d='M18 16h28v7H35.5v10.5c3-2.5 6.2-3.5 9.5-3.5v6.5c-3.8 0-6.8 1.3-9.5 4V48h-7V23H18v-7z' fill='%23ffffff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=0.0.33">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=0.1.0">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
-<body data-theme="purple">
+<body data-theme="monolith">
 
   <div id="auth-screen" class="auth-screen">
     <div class="auth-card">
@@ -102,6 +105,7 @@
     </div>
   </div>
 
+  <div id="dynamic-island" class="dynamic-island hidden"></div>
   <div id="app-screen" class="app-screen hidden">
     <aside class="sidebar">
       <div class="sidebar-header">
@@ -117,6 +121,15 @@
           <button id="open-admin-btn" class="icon-btn admin-shield-btn hidden" type="button" title="Админ-панель">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            </svg>
+          </button>
+          <button id="open-cases-btn" class="icon-btn cases-nav-btn" type="button" title="Кейсы и подарки">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 12 20 22 4 22 4 12"/>
+              <rect x="2" y="7" width="20" height="5"/>
+              <line x1="12" y1="22" x2="12" y2="7"/>
+              <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/>
+              <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>
             </svg>
           </button>
           <button id="notif-btn" class="icon-btn" type="button" title="Уведомления">
@@ -194,7 +207,7 @@
             </div>
           </div>
           <div class="profile-right">
-            <span id="app-version" class="version-badge">0.0.33</span>
+            <span id="app-version" class="version-badge">0.1.0</span>
             <button id="open-premium-btn" class="icon-btn premium-star-btn" type="button" title="Trebs Premium">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
@@ -287,6 +300,18 @@
                 <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
               </svg>
             </button>
+            <button id="chat-search-btn" class="icon-btn" type="button" title="Поиск в чате">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+            </button>
+            <button id="mute-chat-btn" class="icon-btn" type="button" title="Уведомления чата">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+            </button>
             <button id="delete-chat-btn" class="icon-btn danger-hover hidden" type="button" title="Удалить чат">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="3 6 5 6 21 6"/>
@@ -299,6 +324,15 @@
           </div>
         </header>
 
+        <div id="chat-search-bar" class="chat-search-bar hidden">
+          <input id="chat-search-input" type="text" placeholder="Поиск сообщений в этом чате...">
+          <button id="chat-search-close" class="icon-btn small" type="button" title="Закрыть поиск">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
         <div id="pinned-bar" class="pinned-bar hidden">
           <div id="pinned-jump" class="pinned-jump">
             <span class="pinned-label">Закреплённое сообщение</span>
@@ -316,6 +350,18 @@
           <div id="messages-list" class="messages-list"></div>
         </div>
 
+        <div id="compose-context-bar" class="compose-context-bar hidden">
+          <div class="compose-context-meta">
+            <span id="compose-context-label" class="compose-context-label">Ответ</span>
+            <span id="compose-context-text" class="compose-context-text"></span>
+          </div>
+          <button id="compose-context-cancel" class="icon-btn small" type="button" title="Отмена">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
         <div id="composer" class="composer">
           <input id="file-input" type="file" class="hidden">
           <button id="attach-btn" class="icon-btn" type="button" title="Прикрепить файл">
@@ -374,6 +420,16 @@
           <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
         </svg>
         <span>Контакты</span>
+      </button>
+      <button class="mobile-nav-btn" data-mnav="cases" type="button">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 12 20 22 4 22 4 12"/>
+          <rect x="2" y="7" width="20" height="5"/>
+          <line x1="12" y1="22" x2="12" y2="7"/>
+          <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/>
+          <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>
+        </svg>
+        <span>Кейсы</span>
       </button>
       <button class="mobile-nav-btn" data-mnav="wallet" type="button">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -789,11 +845,15 @@
         </div>
       </div>
       <div class="call-videos">
+        <audio id="remote-audio" autoplay playsinline></audio>
         <video id="remote-video" autoplay playsinline></video>
         <div id="call-remote-placeholder" class="call-remote-placeholder">
           <div id="call-peer-avatar" class="avatar call-avatar"></div>
           <div id="call-peer-placeholder-name" class="call-placeholder-name">Собеседник</div>
           <div id="call-peer-placeholder-sub" class="call-placeholder-sub muted">Аудиозвонок</div>
+        <div id="call-wave-bars" class="call-wave-bars" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
         </div>
         <div id="call-local-wrap" class="call-local-wrap">
           <video id="local-video" autoplay playsinline muted></video>
@@ -816,6 +876,13 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="23 7 16 12 23 17 23 7"/>
             <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+          </svg>
+        </button>
+        <button id="call-flip-btn" class="icon-btn hidden" type="button" title="Перевернуть камеру">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/>
+            <polyline points="1 20 1 14 7 14"/>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
           </svg>
         </button>
         <button id="call-screen-btn" class="icon-btn" type="button" title="Демонстрация экрана">
@@ -1021,11 +1088,69 @@
     </div>
   </div>
 
-  <script src="js/config.js?v=0.0.33"></script>
-  <script src="js/auth.js?v=0.0.33"></script>
-  <script src="js/chats.js?v=0.0.33"></script>
-  <script src="js/calls.js?v=0.0.33"></script>
-  <script src="js/channels.js?v=0.0.33"></script>
-  <script src="js/app.js?v=0.0.33"></script>
+  <div id="forward-modal" class="modal hidden">
+    <div class="modal-card narrow">
+      <div class="modal-head">
+        <h3>Переслать сообщение</h3>
+        <button class="icon-btn modal-close" data-close="forward-modal" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div id="forward-rooms-list" class="forward-rooms-list"></div>
+    </div>
+  </div>
+
+  <div id="cases-modal" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <h3>Кейсы и подарки</h3>
+        <button class="icon-btn modal-close" data-close="cases-modal" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="cases-balances-bar">
+        <div class="cases-bal-pill"><span>TREB Coin</span><strong id="cases-treb-val">0.00</strong></div>
+        <div class="cases-bal-pill"><span>MILE Coin</span><strong id="cases-mile-val">0.00</strong></div>
+      </div>
+      <div class="cases-tabs-row">
+        <button class="cases-tab active" data-casestab="cases" type="button">Кейсы</button>
+        <button class="cases-tab" data-casestab="inventory" type="button">Инвентарь</button>
+        <button class="cases-tab" data-casestab="gifts" type="button">Подарки</button>
+      </div>
+      <div id="cases-pane-cases">
+        <div id="case-roulette-stage" class="case-roulette-stage hidden">
+          <div class="case-roulette-marker"></div>
+          <div id="case-roulette-track" class="case-roulette-track"></div>
+        </div>
+        <div id="case-result-card" class="case-result-card hidden"></div>
+        <div id="cases-grid" class="cases-grid"></div>
+      </div>
+      <div id="cases-pane-inventory" class="hidden">
+        <div id="cases-inventory-list" class="cases-inventory-list"></div>
+      </div>
+      <div id="cases-pane-gifts" class="hidden">
+        <div class="gift-send-box">
+          <label for="gift-recipient-select">Кому подарить</label>
+          <select id="gift-recipient-select"></select>
+          <input id="gift-note-input" type="text" maxlength="120" placeholder="Подпись к подарку (необязательно)">
+        </div>
+        <div id="cases-gifts-list" class="cases-inventory-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js?v=0.1.0"></script>
+  <script src="js/auth.js?v=0.1.0"></script>
+  <script src="js/chats.js?v=0.1.0"></script>
+  <script src="js/calls.js?v=0.1.0"></script>
+  <script src="js/channels.js?v=0.1.0"></script>
+  <script src="js/cases.js?v=0.1.0"></script>
+  <script src="js/app.js?v=0.1.0"></script>
 </body>
 </html>

@@ -1009,6 +1009,7 @@ function bindEvents() {
 document.addEventListener('DOMContentLoaded', () => {
   bindEvents();
   initTrebs0033Bindings();
+  initTrebs010Bindings();
   initSession();
 });
 
@@ -1798,5 +1799,83 @@ function initTrebs0033Bindings() {
       if (el('adm-broadcast-text')) el('adm-broadcast-text').value = '';
       showToast('Trebs Chat', 'Объявление опубликовано в @TrebsChat');
     };
+  }
+}
+
+function initTrebs010Bindings() {
+  if (el('open-cases-btn')) {
+    el('open-cases-btn').onclick = () => openCasesModal('cases');
+  }
+  document.querySelectorAll('.cases-tab').forEach((btn) => {
+    btn.onclick = () => switchCasesTab(btn.dataset.casestab);
+  });
+  document.querySelectorAll('.mobile-nav-btn[data-mnav="cases"]').forEach((btn) => {
+    btn.onclick = () => {
+      setMobileNavActive('cases');
+      openCasesModal('cases');
+    };
+  });
+  if (el('chat-search-btn')) {
+    el('chat-search-btn').onclick = () => {
+      const bar = el('chat-search-bar');
+      if (!bar) return;
+      bar.classList.toggle('hidden');
+      if (!bar.classList.contains('hidden')) {
+        el('chat-search-input')?.focus();
+      } else {
+        state.chatSearchQuery = '';
+        if (el('chat-search-input')) el('chat-search-input').value = '';
+        renderMessages();
+      }
+    };
+  }
+  if (el('chat-search-close')) {
+    el('chat-search-close').onclick = () => {
+      el('chat-search-bar')?.classList.add('hidden');
+      state.chatSearchQuery = '';
+      if (el('chat-search-input')) el('chat-search-input').value = '';
+      renderMessages();
+    };
+  }
+  if (el('chat-search-input')) {
+    el('chat-search-input').addEventListener('input', (e) => {
+      state.chatSearchQuery = e.target.value || '';
+      renderMessages();
+    });
+  }
+  if (el('mute-chat-btn')) {
+    el('mute-chat-btn').onclick = () => {
+      if (!state.activeRoomId) return;
+      if (state.mutedRooms.has(state.activeRoomId)) {
+        state.mutedRooms.delete(state.activeRoomId);
+        showToast('Уведомления', 'Звук чата включён');
+      } else {
+        state.mutedRooms.add(state.activeRoomId);
+        showToast('Уведомления', 'Чат без звука');
+      }
+      localStorage.setItem('trebs_muted_rooms', JSON.stringify(Array.from(state.mutedRooms)));
+      const room = state.rooms.find((r) => r.id === state.activeRoomId);
+      if (room) updateActiveHeader(room);
+      renderChatList();
+    };
+  }
+  if (el('compose-context-cancel')) {
+    el('compose-context-cancel').onclick = () => clearComposeContext();
+  }
+  if (el('msg-input')) {
+    el('msg-input').addEventListener('input', () => {
+      if (state.activeRoomId && !state.editingMessage) {
+        saveDraft(state.activeRoomId, el('msg-input').value);
+      }
+      emitTyping();
+    });
+  }
+  if (el('call-flip-btn')) {
+    el('call-flip-btn').onclick = () => switchCallCamera();
+  }
+  if (typeof loadCasesData === 'function') {
+    setTimeout(() => {
+      if (state.user) loadCasesData();
+    }, 1200);
   }
 }
