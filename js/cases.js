@@ -1,9 +1,37 @@
+const CASE_EMBLEMS = {
+  style_case: '<svg viewBox="0 0 64 64" fill="none"><rect x="6" y="6" width="52" height="52" rx="14" stroke="#ff4d1c" stroke-width="2.5"/><circle cx="32" cy="32" r="14" stroke="#f1efea" stroke-width="2.5" stroke-dasharray="6 4"/><circle cx="32" cy="32" r="5" fill="#ff4d1c"/><path d="M18 18l5 5M46 18l-5 5M18 46l5-5M46 46l-5-5" stroke="#ff4d1c" stroke-width="2" stroke-linecap="round"/></svg>',
+  theme_case: '<svg viewBox="0 0 64 64" fill="none"><rect x="6" y="6" width="52" height="52" rx="14" stroke="#38bdf8" stroke-width="2.5"/><path d="M18 40L32 16l14 24H18z" stroke="#f1efea" stroke-width="2.5" stroke-linejoin="round"/><path d="M25 40l7-12 7 12" stroke="#38bdf8" stroke-width="2"/><circle cx="32" cy="46" r="2.5" fill="#38bdf8"/></svg>',
+  gift_case: '<svg viewBox="0 0 64 64" fill="none"><rect x="6" y="6" width="52" height="52" rx="14" stroke="#fbbf24" stroke-width="2.5"/><polygon points="32,14 48,26 42,48 22,48 16,26" stroke="#f1efea" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,22 40,28 37,40 27,40 24,28" fill="#fbbf24" fill-opacity="0.28" stroke="#fbbf24" stroke-width="2"/></svg>'
+};
+
+const ITEM_EMBLEMS = {
+  style_vermilion: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="16" stroke="#ff4d1c" stroke-width="4"/><circle cx="24" cy="24" r="9" stroke="#ff4d1c" stroke-width="1.5" stroke-dasharray="4 3"/></svg>',
+  style_steel: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="16" stroke="#a1a1aa" stroke-width="4"/><polygon points="24,13 33,19 33,29 24,35 15,29 15,19" stroke="#e4e4e7" stroke-width="1.8"/></svg>',
+  style_lime: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="16" stroke="#d4ff3e" stroke-width="4"/><path d="M26 12l-9 14h7l-2 10 9-14h-7l2-10z" fill="#d4ff3e"/></svg>',
+  style_cobalt: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="16" stroke="#3b82f6" stroke-width="4"/><rect x="17" y="17" width="14" height="14" rx="3" transform="rotate(45 24 24)" stroke="#93c5fd" stroke-width="2"/></svg>',
+  style_holo: '<svg viewBox="0 0 48 48" fill="none"><defs><linearGradient id="hg" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#ec4899"/><stop offset="0.5" stop-color="#38bdf8"/><stop offset="1" stop-color="#d4ff3e"/></linearGradient></defs><circle cx="24" cy="24" r="16" stroke="url(#hg)" stroke-width="4.5"/><circle cx="24" cy="24" r="6" fill="url(#hg)"/></svg>',
+  style_gold: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="16" stroke="#fbbf24" stroke-width="4"/><path d="M15 29l2-11 7 5 7-5 2 11H15z" fill="#fbbf24"/></svg>',
+
+  theme_noir: '<svg viewBox="0 0 48 48" fill="none"><rect x="8" y="8" width="32" height="32" rx="8" fill="#141414" stroke="#f5f5f5" stroke-width="2"/><path d="M8 24h32" stroke="#2e2e2e" stroke-width="2"/><rect x="13" y="13" width="12" height="6" rx="2" fill="#f5f5f5"/></svg>',
+  theme_dune: '<svg viewBox="0 0 48 48" fill="none"><rect x="8" y="8" width="32" height="32" rx="8" fill="#1c1610" stroke="#d99b52" stroke-width="2"/><path d="M8 31c8-7 16-7 32-1v10H8V31z" fill="#d99b52" fill-opacity="0.45"/><circle cx="31" cy="17" r="4" fill="#d99b52"/></svg>',
+  theme_matrix: '<svg viewBox="0 0 48 48" fill="none"><rect x="8" y="8" width="32" height="32" rx="8" fill="#060d08" stroke="#22c55e" stroke-width="2"/><path d="M15 15v18M24 12v24M33 17v14" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 4"/></svg>',
+  theme_arctic: '<svg viewBox="0 0 48 48" fill="none"><rect x="8" y="8" width="32" height="32" rx="8" fill="#070d14" stroke="#38bdf8" stroke-width="2"/><path d="M24 13v22M14 19l20 10M34 19L14 29" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round"/></svg>',
+  theme_tokyo: '<svg viewBox="0 0 48 48" fill="none"><rect x="8" y="8" width="32" height="32" rx="8" fill="#0c0710" stroke="#f43f5e" stroke-width="2"/><rect x="13" y="21" width="6" height="19" fill="#f43f5e" fill-opacity="0.65"/><rect x="21" y="15" width="7" height="25" fill="#fb7185"/><rect x="30" y="24" width="5" height="16" fill="#be123c"/></svg>',
+  theme_goldskin: '<svg viewBox="0 0 48 48" fill="none"><rect x="8" y="8" width="32" height="32" rx="8" fill="#0d0a04" stroke="#fbbf24" stroke-width="2"/><polygon points="24,13 33,24 24,35 15,24" fill="#fbbf24" fill-opacity="0.3" stroke="#fbbf24" stroke-width="2"/></svg>',
+
+  gift_fire: '<svg viewBox="0 0 48 48" fill="none"><path d="M24 7c5 8 12 12 12 22a12 12 0 0 1-24 0c0-6 4-10 6-13 0 4 2 5 4 5 0-5 2-9 2-14z" fill="#ff4d1c" fill-opacity="0.28" stroke="#ff4d1c" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 23c2 3 5 5 5 9a5 5 0 0 1-10 0c0-3 3-6 5-9z" fill="#ff4d1c"/></svg>',
+  gift_spark: '<svg viewBox="0 0 48 48" fill="none"><path d="M24 8l3.5 12.5L40 24l-12.5 3.5L24 40l-3.5-12.5L8 24l12.5-3.5L24 8z" fill="#fde047" fill-opacity="0.25" stroke="#fde047" stroke-width="2.2" stroke-linejoin="round"/></svg>',
+  gift_rose: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="19" r="9" fill="#fb7185" fill-opacity="0.3" stroke="#fb7185" stroke-width="2.2"/><path d="M24 28v13M24 34c-4-4-8-3-9 0M24 32c4-4 8-3 9 0" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round"/><circle cx="24" cy="19" r="3.5" fill="#fb7185"/></svg>',
+  gift_rocket: '<svg viewBox="0 0 48 48" fill="none"><path d="M24 8c6 6 9 14 9 23l-9-4-9 4c0-9 3-17 9-23z" fill="#60a5fa" fill-opacity="0.28" stroke="#60a5fa" stroke-width="2.2" stroke-linejoin="round"/><circle cx="24" cy="20" r="3" fill="#e0f2fe"/><path d="M21 31l3 9 3-9" stroke="#ff4d1c" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  gift_cup: '<svg viewBox="0 0 48 48" fill="none"><path d="M15 11h18v11a9 9 0 0 1-18 0V11z" fill="#38bdf8" fill-opacity="0.25" stroke="#38bdf8" stroke-width="2.2"/><path d="M15 14h-5v4a5 5 0 0 0 5 5M33 14h5v4a5 5 0 0 1-5 5M24 31v7M17 38h14" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  gift_crown: '<svg viewBox="0 0 48 48" fill="none"><path d="M8 33l4-18 8 8 4-11 4 11 8-8 4 18H8z" fill="#fbbf24" fill-opacity="0.3" stroke="#fbbf24" stroke-width="2.4" stroke-linejoin="round"/><rect x="10" y="36" width="28" height="4" rx="2" fill="#fbbf24"/></svg>'
+};
+
 const CASE_DEFS = [
   {
     id: 'style_case',
     name: 'Кейс «Стилистика»',
-    subtitle: 'Рамки и эффекты аватара в профиле и чатах',
-    emoji: '🎨',
+    subtitle: 'Фирменные контуры и свечение аватара',
     priceTreb: 350,
     priceMile: 15
   },
@@ -11,15 +39,13 @@ const CASE_DEFS = [
     id: 'theme_case',
     name: 'Кейс «Темы UI»',
     subtitle: 'Готовые оформления всего мессенджера',
-    emoji: '🌌',
     priceTreb: 500,
     priceMile: 20
   },
   {
     id: 'gift_case',
     name: 'Кейс «Подарки»',
-    subtitle: 'Коллекционные подарки для себя и друзей',
-    emoji: '🎁',
+    subtitle: 'Векторные коллекционные эмблемы для друзей',
     priceTreb: 250,
     priceMile: 10
   }
@@ -31,6 +57,14 @@ const RARITY_LABELS = {
   epic: 'Эпический',
   legendary: 'Легендарный'
 };
+
+function getItemEmblemSvg(key) {
+  return ITEM_EMBLEMS[key] || '<svg viewBox="0 0 48 48" fill="none"><rect x="10" y="10" width="28" height="28" rx="8" stroke="#ff4d1c" stroke-width="2.5"/></svg>';
+}
+
+function getCaseEmblemSvg(caseId) {
+  return CASE_EMBLEMS[caseId] || getItemEmblemSvg('');
+}
 
 async function loadCasesData() {
   if (!state.user) return;
@@ -84,8 +118,8 @@ function renderCasesList() {
     const top = document.createElement('div');
     top.className = 'case-card-top';
     const icon = document.createElement('div');
-    icon.className = 'case-card-icon';
-    icon.textContent = c.emoji;
+    icon.className = 'case-card-icon emblem-box';
+    icon.innerHTML = getCaseEmblemSvg(c.id);
     const info = document.createElement('div');
     info.className = 'case-card-info';
     const title = document.createElement('div');
@@ -105,7 +139,13 @@ function renderCasesList() {
       const chip = document.createElement('span');
       chip.className = `case-loot-chip rarity-${it.rarity}`;
       chip.title = `${it.name} (${RARITY_LABELS[it.rarity] || it.rarity})`;
-      chip.textContent = `${it.emoji} ${it.name}`;
+      const ico = document.createElement('span');
+      ico.className = 'chip-emblem';
+      ico.innerHTML = getItemEmblemSvg(it.key);
+      const lbl = document.createElement('span');
+      lbl.textContent = it.name;
+      chip.appendChild(ico);
+      chip.appendChild(lbl);
       preview.appendChild(chip);
     });
 
@@ -164,11 +204,7 @@ async function triggerOpenCase(caseId, currency) {
   const winIndex = 26;
   const slots = [];
   for (let i = 0; i < totalSlots; i++) {
-    if (i === winIndex) {
-      slots.push(data);
-    } else {
-      slots.push(pool[Math.floor(Math.random() * pool.length)]);
-    }
+    slots.push(i === winIndex ? data : pool[Math.floor(Math.random() * pool.length)]);
   }
 
   if (stage && track) {
@@ -180,8 +216,8 @@ async function triggerOpenCase(caseId, currency) {
       const tile = document.createElement('div');
       tile.className = `roulette-tile rarity-${s.rarity}`;
       const em = document.createElement('div');
-      em.className = 'roulette-emoji';
-      em.textContent = s.emoji;
+      em.className = 'roulette-emblem';
+      em.innerHTML = getItemEmblemSvg(s.item_key || s.key);
       const nm = document.createElement('div');
       nm.className = 'roulette-name';
       nm.textContent = s.name;
@@ -203,8 +239,8 @@ async function triggerOpenCase(caseId, currency) {
       resultBox.className = `case-result-card rarity-${data.rarity}`;
       resultBox.innerHTML = '';
       const em = document.createElement('div');
-      em.className = 'case-result-emoji';
-      em.textContent = data.emoji;
+      em.className = 'case-result-emblem';
+      em.innerHTML = getItemEmblemSvg(data.item_key || data.key);
       const title = document.createElement('div');
       title.className = 'case-result-title';
       title.textContent = data.name;
@@ -284,8 +320,8 @@ function renderInventoryList() {
     const left = document.createElement('div');
     left.className = 'inv-item-left';
     const em = document.createElement('span');
-    em.className = 'inv-emoji';
-    em.textContent = item.emoji;
+    em.className = 'inv-emblem';
+    em.innerHTML = getItemEmblemSvg(item.key);
     const meta = document.createElement('div');
     const nm = document.createElement('div');
     nm.className = 'inv-name';
@@ -343,8 +379,8 @@ function renderGiftsPanel() {
     const left = document.createElement('div');
     left.className = 'inv-item-left';
     const em = document.createElement('span');
-    em.className = 'inv-emoji';
-    em.textContent = item.emoji;
+    em.className = 'inv-emblem';
+    em.innerHTML = getItemEmblemSvg(item.key);
     const meta = document.createElement('div');
     const nm = document.createElement('div');
     nm.className = 'inv-name';
@@ -387,7 +423,7 @@ function renderGiftsPanel() {
         if (el('gift-note-input')) el('gift-note-input').value = '';
         await loadCasesData();
         renderGiftsPanel();
-        showToast('Отправлено', `${item.emoji} ${item.name} подарен!`);
+        showToast('Отправлено', `${item.name} подарен!`);
       };
       card.appendChild(sendBtn);
     }
@@ -409,7 +445,7 @@ function renderProfileGiftsShowcase(container, userId) {
     const chip = document.createElement('span');
     chip.className = `profile-gift-chip rarity-${item.rarity}`;
     chip.title = g.note ? `${item.name}: ${g.note}` : item.name;
-    chip.textContent = item.emoji;
+    chip.innerHTML = getItemEmblemSvg(item.key);
     row.appendChild(chip);
   });
   container.appendChild(row);

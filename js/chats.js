@@ -10,13 +10,29 @@ async function loadAllProfiles() {
 
 function getMsgPreview(m) {
   if (!m) return '';
-  if (m.msg_type === 'image') return m.content ? `📷 ${m.content}` : '📷 Фото';
-  if (m.msg_type === 'video') return m.content ? `🎥 ${m.content}` : '🎥 Видео';
-  if (m.msg_type === 'video_note') return '⭕ Кружок';
-  if (m.msg_type === 'audio') return '🎤 Голосовое';
-  if (m.msg_type === 'file') return `📎 ${m.file_name || 'Файл'}`;
+  if (m.msg_type === 'image') return m.content ? `Фото: ${m.content}` : 'Фото';
+  if (m.msg_type === 'video') return m.content ? `Видео: ${m.content}` : 'Видео';
+  if (m.msg_type === 'video_note') return 'Видео-кружок';
+  if (m.msg_type === 'audio') return 'Голосовое сообщение';
+  if (m.msg_type === 'file') return `Файл: ${m.file_name || 'вложение'}`;
   const raw = String(m.content || '').replace(/\s+/g, ' ').trim();
   return raw.length > 42 ? raw.slice(0, 42) + '…' : raw;
+}
+
+function getHeaderStatus(room) {
+  if (!room) return '';
+  if (isSystemChannel(room)) return 'Официальный чат • @TrebsChat';
+  if (room.is_channel) {
+    const count = (room.members || []).length;
+    return `${room.is_public ? 'Публичный канал' : 'Приватный канал'} • ${count} подп.`;
+  }
+  if (room.is_group) {
+    return `${(room.members || []).length} участн.`;
+  }
+  const otherId = getOtherMemberId(room);
+  const p = state.profilesMap.get(otherId);
+  const tag = p?.username ? '@' + p.username.replace(/^@/, '') + ' • ' : '';
+  return `${tag}${isOnline(p?.last_seen) ? 'в сети' : 'не в сети'}`;
 }
 
 function saveDraft(roomId, text) {
@@ -111,6 +127,97 @@ function openForwardModal(m) {
   openModal('forward-modal');
 }
 
+function closeMsgContextMenu() {
+  const existing = el('msg-ctx-menu');
+  if (existing) existing.remove();
+}
+
+function openMsgContextMenu(e, m, room, opts) {
+  closeMsgContextMenu();
+  const isCh = !!room.is_channel;
+  const admin = isChannelAdmin(room);
+  const viewerIsPrem = isUserPremium(state.profile);
+  const isOwnReal = m.user_id === state.user.id;
+  const canPin = !m.deleted_at && (!isCh || admin);
+  const canDelete = isOwnReal || (isCh && admin);
+
+  const menu = document.createElement('div');
+  menu.id = 'msg-ctx-menu';
+  menu.className = 'msg-ctx-menu';
+  menu.addEventListener('click', (ev) => ev.stopPropagation());
+  menu.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
+  if (!m.deleted_at) {
+    const reactBar = document.createElement('div');
+    reactBar.className = 'msg-ctx-reacts';
+    const availableReacts = viewerIsPrem ? CHANNEL_REACTIONS.concat(PREMIUM_REACTIONS) : CHANNEL_REACTIONS;
+    availableReacts.slice(0, 7).forEach((emoji) => {
+      const rb = document.createElement('button');
+      rb.type = 'button';
+      rb.textContent = emoji;
+      rb.onclick = () => {
+        closeMsgContextMenu();
+        toggleReaction(m.id, emoji);
+      };
+      reactBar.appendChild(rb);
+    });
+    menu.appendChild(reactBar);
+  }
+
+  const addItem = (label, svgPath, handler, danger) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'msg-ctx-item' + (danger ? ' is-danger' : '');
+    btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svgPath}</svg><span>${label}</span>`;
+    btn.onclick = () => {
+      closeMsgContextMenu();
+      handler();
+    };
+    menu.appendChild(btn);
+  };
+
+  if (!m.deleted_at) {
+    addItem('Ответить', '<polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>', () => setReplyMessage(m), false);
+    addItem('Переслать', '<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>', () => openForwardModal(m), false);
+  }
+  if (m.content && !m.deleted_at) {
+    addItem('Копировать', '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>', () => {
+      navigator.clipboard?.writeText(m.content).then(() => showToast('Скопировано', 'Текст в буфере обмена')).catch(() => {});
+    }, false);
+  }
+  if (isOwnReal && !m.deleted_at && m.msg_type === 'text') {
+    addItem('Редактировать', '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/>', () => startEditMessage(m), false);
+  }
+  if (canPin) {
+    addItem('Закрепить', '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>', () => pinMessage(m.id), false);
+  }
+  if (canDelete && !m.deleted_at) {
+    addItem('Удалить', '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>', () => deleteMessage(m.id, false), true);
+  }
+  if (canDelete && viewerIsPrem) {
+    addItem('Удалить навсегда', '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><line x1="10" y1="11" x2="14" y2="15"/><line x1="14" y1="11" x2="10" y2="15"/>', () => deleteMessage(m.id, true), true);
+  }
+
+  document.body.appendChild(menu);
+  const clientX = opts?.x ?? e.clientX ?? window.innerWidth / 2;
+  const clientY = opts?.y ?? e.clientY ?? window.innerHeight / 2;
+  const rect = menu.getBoundingClientRect();
+  const maxX = window.innerWidth - rect.width - 12;
+  const maxY = window.innerHeight - rect.height - 12;
+  menu.style.left = Math.max(12, Math.min(clientX, maxX)) + 'px';
+  menu.style.top = Math.max(12, Math.min(clientY, maxY)) + 'px';
+
+  setTimeout(() => {
+    const closeOnce = () => {
+      closeMsgContextMenu();
+      document.removeEventListener('click', closeOnce);
+      document.removeEventListener('scroll', closeOnce, true);
+    };
+    document.addEventListener('click', closeOnce);
+    document.addEventListener('scroll', closeOnce, true);
+  }, 10);
+}
+
 function emitTyping() {
   if (!state.activeRoomId || !state.user || !state.typingChannel) return;
   const now = Date.now();
@@ -140,8 +247,7 @@ function refreshTypingBanner() {
       updateDynamicIsland('typing', `${name} печатает...`);
     }
   } else {
-    const disp = getRoomDisplay(room);
-    if (sub) sub.textContent = disp.subtitle;
+    if (sub) sub.textContent = getHeaderStatus(room);
     const island = el('dynamic-island');
     if (island && island.dataset.mode === 'typing') updateDynamicIsland('', '');
   }
@@ -316,7 +422,7 @@ function renderChatList() {
     if (state.mutedRooms.has(r.id)) {
       const muteDot = document.createElement('span');
       muteDot.className = 'chat-muted-tag';
-      muteDot.textContent = '🔇';
+      muteDot.textContent = 'без зв.';
       rightMeta.appendChild(muteDot);
     }
     top.appendChild(rightMeta);
@@ -416,6 +522,7 @@ async function openDirectChatWithUser(targetUserId) {
 }
 
 async function selectRoom(roomId) {
+  closeMsgContextMenu();
   const input = el('msg-input');
   if (state.activeRoomId && input && !state.editingMessage) {
     saveDraft(state.activeRoomId, input.value);
@@ -560,13 +667,13 @@ function renderPinnedBar() {
 }
 
 function renderMessages() {
+  closeMsgContextMenu();
   const list = el('messages-list');
   if (!list) return;
   list.innerHTML = '';
   const room = state.rooms.find((r) => r.id === state.activeRoomId);
   if (!room) return;
   const isCh = !!room.is_channel;
-  const admin = isChannelAdmin(room);
   const otherMembers = (room.members || []).filter((m) => m.user_id !== state.user.id);
   let lastDate = '';
   const viewerIsPrem = isUserPremium(state.profile);
@@ -620,6 +727,42 @@ function renderMessages() {
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble' + (mine ? ' mine' : '') + (m.deleted_at ? ' is-deleted' : '');
 
+    bubble.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openMsgContextMenu(e, m, room, { x: e.clientX, y: e.clientY });
+    });
+
+    let pressTimer = null;
+    let startX = 0;
+    let startY = 0;
+    bubble.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      if (!t) return;
+      startX = t.clientX;
+      startY = t.clientY;
+      pressTimer = setTimeout(() => {
+        if (navigator.vibrate) navigator.vibrate(14);
+        openMsgContextMenu(e, m, room, { x: startX, y: startY });
+      }, 420);
+    }, { passive: true });
+    bubble.addEventListener('touchmove', (e) => {
+      const t = e.touches[0];
+      if (!t || !pressTimer) return;
+      if (Math.abs(t.clientX - startX) > 10 || Math.abs(t.clientY - startY) > 10) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    }, { passive: true });
+    const cancelPress = () => {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+    bubble.addEventListener('touchend', cancelPress, { passive: true });
+    bubble.addEventListener('touchcancel', cancelPress, { passive: true });
+
     if (m.deleted_at && viewerIsPrem) {
       const delTag = document.createElement('div');
       delTag.className = 'deleted-badge';
@@ -629,7 +772,7 @@ function renderMessages() {
     if (m.forwarded_from) {
       const fwdTag = document.createElement('div');
       fwdTag.className = 'forwarded-badge';
-      fwdTag.textContent = `↪ Переслано от ${m.forwarded_from}`;
+      fwdTag.textContent = `Переслано от ${m.forwarded_from}`;
       bubble.appendChild(fwdTag);
     }
     if (sysRoom) {
@@ -717,7 +860,7 @@ function renderMessages() {
     }
 
     const msgReacts = state.reactionsMap.get(String(m.id)) || [];
-    const availableReacts = isUserPremium(state.profile) ? CHANNEL_REACTIONS.concat(PREMIUM_REACTIONS) : CHANNEL_REACTIONS;
+    const availableReacts = viewerIsPrem ? CHANNEL_REACTIONS.concat(PREMIUM_REACTIONS) : CHANNEL_REACTIONS;
     const reactsRow = document.createElement('div');
     reactsRow.className = 'reactions-row' + (!isCh && msgReacts.length === 0 ? ' hidden' : '');
     if (isCh) {
@@ -759,7 +902,7 @@ function renderMessages() {
       if (room.show_views !== false) {
         const viewsCount = state.viewsMap.get(String(m.id))?.size || 0;
         const vSpan = document.createElement('span');
-        vSpan.textContent = `👁 ${viewsCount}`;
+        vSpan.textContent = `${viewsCount} просм.`;
         meta.appendChild(vSpan);
       }
     } else if (mine) {
@@ -767,110 +910,11 @@ function renderMessages() {
         (om) => om.last_read_at && new Date(om.last_read_at) >= new Date(m.created_at)
       );
       const rSpan = document.createElement('span');
+      rSpan.className = 'msg-ticks';
       rSpan.textContent = isRead ? '✓✓' : '✓';
       meta.appendChild(rSpan);
     }
 
-    const actions = document.createElement('span');
-    actions.className = 'msg-actions';
-    const isOwnReal = m.user_id === state.user.id;
-    const canPin = !m.deleted_at && (!isCh || admin);
-    const canDelete = isOwnReal || (isCh && admin);
-
-    if (!m.deleted_at && !isCh) {
-      const reactBtn = document.createElement('button');
-      reactBtn.type = 'button';
-      reactBtn.className = 'msg-action-btn';
-      reactBtn.title = 'Реакция';
-      reactBtn.textContent = '☺';
-      reactBtn.onclick = () => {
-        let picker = bubble.querySelector('.quick-react-picker');
-        if (picker) {
-          picker.remove();
-          return;
-        }
-        picker = document.createElement('div');
-        picker.className = 'quick-react-picker';
-        availableReacts.slice(0, 6).forEach((emoji) => {
-          const eb = document.createElement('button');
-          eb.type = 'button';
-          eb.textContent = emoji;
-          eb.onclick = () => { picker.remove(); toggleReaction(m.id, emoji); };
-          picker.appendChild(eb);
-        });
-        bubble.appendChild(picker);
-      };
-      actions.appendChild(reactBtn);
-    }
-
-    if (!m.deleted_at) {
-      const repBtn = document.createElement('button');
-      repBtn.type = 'button';
-      repBtn.className = 'msg-action-btn';
-      repBtn.title = 'Ответить';
-      repBtn.textContent = '↩';
-      repBtn.onclick = () => setReplyMessage(m);
-      actions.appendChild(repBtn);
-
-      const fwdBtn = document.createElement('button');
-      fwdBtn.type = 'button';
-      fwdBtn.className = 'msg-action-btn';
-      fwdBtn.title = 'Переслать';
-      fwdBtn.textContent = '↪';
-      fwdBtn.onclick = () => openForwardModal(m);
-      actions.appendChild(fwdBtn);
-    }
-
-    if (m.content && !m.deleted_at) {
-      const copyBtn = document.createElement('button');
-      copyBtn.type = 'button';
-      copyBtn.className = 'msg-action-btn';
-      copyBtn.title = 'Копировать';
-      copyBtn.textContent = '⧉';
-      copyBtn.onclick = () => {
-        navigator.clipboard?.writeText(m.content).then(() => showToast('Скопировано', 'Текст в буфере обмена')).catch(() => {});
-      };
-      actions.appendChild(copyBtn);
-    }
-
-    if (isOwnReal && !m.deleted_at && m.msg_type === 'text') {
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'msg-action-btn';
-      editBtn.title = 'Редактировать';
-      editBtn.textContent = '✎';
-      editBtn.onclick = () => startEditMessage(m);
-      actions.appendChild(editBtn);
-    }
-
-    if (canPin) {
-      const pinBtn = document.createElement('button');
-      pinBtn.type = 'button';
-      pinBtn.className = 'msg-action-btn';
-      pinBtn.title = 'Закрепить';
-      pinBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
-      pinBtn.onclick = () => pinMessage(m.id);
-      actions.appendChild(pinBtn);
-    }
-    if (canDelete && !m.deleted_at) {
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'msg-action-btn';
-      delBtn.title = 'Удалить';
-      delBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
-      delBtn.onclick = () => deleteMessage(m.id, false);
-      actions.appendChild(delBtn);
-    }
-    if (canDelete && viewerIsPrem) {
-      const hardBtn = document.createElement('button');
-      hardBtn.type = 'button';
-      hardBtn.className = 'msg-action-btn danger';
-      hardBtn.title = 'Удалить навсегда (даже у Premium)';
-      hardBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><line x1="10" y1="11" x2="14" y2="15"/><line x1="14" y1="11" x2="10" y2="15"/></svg>';
-      hardBtn.onclick = () => deleteMessage(m.id, true);
-      actions.appendChild(hardBtn);
-    }
-    meta.appendChild(actions);
     bubble.appendChild(meta);
     row.appendChild(bubble);
     list.appendChild(row);
